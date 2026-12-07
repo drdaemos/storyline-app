@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { activityLabel, isWorking } from '@/room/roomState'
+import { activityLabel, agendaFlag, clocksFlag, connectionLabel, isWorking } from '@/room/roomState'
 import type { Room } from '@/room/useRoom'
 import AgendaCard from './AgendaCard.vue'
 import ClocksCard from './ClocksCard.vue'
 import Composer from './Composer.vue'
 import ConversationLog from './ConversationLog.vue'
 import RoomHeader from './RoomHeader.vue'
+import type { PanelToggle } from './RoomHeader.vue'
+import { usePanels } from './usePanels'
 
 const props = defineProps<{ room: Room; story: string }>()
 
@@ -14,6 +16,24 @@ const state = computed(() => props.room.state.value)
 const connection = computed(() => props.room.connection.value)
 const working = computed(() => isWorking(state.value))
 const activity = computed(() => activityLabel(state.value))
+const connectionNote = computed(() => connectionLabel(connection.value.status))
+
+const shown = usePanels()
+const hasAgenda = computed(() => state.value.agenda.length > 0 || state.value.agendaError !== null)
+const hasClocks = computed(() => state.value.clocks.length > 0 || state.value.hiddenClocks > 0)
+const panels = computed<PanelToggle[]>(() => [
+  ...(hasAgenda.value
+    ? [{ id: 'agenda', label: 'Agenda', shown: shown.agenda.value, flag: agendaFlag(state.value) }]
+    : []),
+  ...(hasClocks.value
+    ? [{ id: 'clocks', label: 'Clocks', shown: shown.clocks.value, flag: clocksFlag(state.value) }]
+    : []),
+])
+
+function togglePanel(id: string): void {
+  if (id === 'agenda') shown.agenda.value = !shown.agenda.value
+  if (id === 'clocks') shown.clocks.value = !shown.clocks.value
+}
 </script>
 
 <template>
@@ -22,16 +42,21 @@ const activity = computed(() => activityLabel(state.value))
       :story="story"
       :model-name="state.modelName"
       :working="working"
+      :connection-note="connectionNote"
+      :panels="panels"
+      @toggle-panel="togglePanel"
       @change-model="room.changeModel"
       @undo="room.undo"
       @clear="room.clear"
     />
-    <p v-if="connection.status === 'reconnecting'" class="conversation__status" role="status">
-      Connection lost. Reconnecting…
-    </p>
-    <AgendaCard :items="state.agenda" :error="state.agendaError" />
-    <ClocksCard :clocks="state.clocks" :hidden="state.hiddenClocks" />
-    <ConversationLog :entries="state.entries" :hidden-entries="state.hiddenEntries" :activity="activity" />
+    <AgendaCard v-if="shown.agenda.value" :items="state.agenda" :error="state.agendaError" />
+    <ClocksCard v-if="shown.clocks.value" :clocks="state.clocks" :hidden="state.hiddenClocks" />
+    <ConversationLog
+      :entries="state.entries"
+      :hidden-entries="state.hiddenEntries"
+      :outbox="state.outbox"
+      :activity="activity"
+    />
     <Composer
       :draft="state.draft"
       :working="working"
@@ -73,13 +98,6 @@ const activity = computed(() => activityLabel(state.value))
   position: relative;
 }
 
-.conversation__status {
-  flex: none;
-  margin: 0;
-  color: var(--ink-on-desk-muted);
-  font-style: italic;
-}
-
 @media (max-width: 760px) {
   /* The pad fills the screen: it is the ground the notes lie on, not another box around them. */
   .conversation {
@@ -91,11 +109,6 @@ const activity = computed(() => activityLabel(state.value))
 
   .conversation::before {
     display: none;
-  }
-
-  .conversation__status {
-    margin-top: -0.25rem;
-    font-size: var(--size-small);
   }
 }
 </style>

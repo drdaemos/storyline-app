@@ -3,10 +3,18 @@ import {
   FAILED_NOTICE,
   INTERRUPTED_NOTICE,
   activityLabel,
+  addOutgoing,
+  agendaFlag,
   applyEvent,
   applySnapshot,
+  clocksFlag,
+  connectionLabel,
+  dropOutgoing,
   initialRoomState,
+  isOutgoing,
   isWorking,
+  markOutgoing,
+  outgoingLabel,
 } from './roomState'
 import type { RoomState } from './roomState'
 
@@ -351,5 +359,110 @@ describe('activityLabel and isWorking', () => {
     expect(activityLabel({ activity: 'writing', toolName: null })).toBe('Writing…')
     expect(activityLabel({ activity: 'using_tool', toolName: 'read_lore' })).toBe('Using read_lore…')
     expect(isWorking({ activity: 'thinking' })).toBe(true)
+  })
+})
+
+describe('the outbox', () => {
+  const user = (text: string): Entry => ({ kind: 'message', role: 'user', text, reply_id: null })
+
+  it('holds a sent prompt until the room shows it as a message', () => {
+    let state = addOutgoing(loaded(), 'p1', 'Write the storm.')
+    expect(state.outbox).toEqual([{ id: 'p1', text: 'Write the storm.', status: 'sending' }])
+    state = markOutgoing(state, 'p1', 'sent')
+    expect(state.outbox[0]?.status).toBe('sent')
+    state = applyEvent(state, { type: 'user_message_added', text: 'Write the storm.' })
+    expect(state.outbox).toEqual([])
+    expect(state.entries.at(-1)).toMatchObject({ role: 'user', text: 'Write the storm.' })
+  })
+
+  it('lets the queue take a prompt sent while the writer works', () => {
+    const state = applyEvent(addOutgoing(loaded(), 'p1', 'Also rain.'), {
+      type: 'queue_changed',
+      prompts: ['Also rain.'],
+    })
+    expect(state.outbox).toEqual([])
+    expect(state.queue).toEqual(['Also rain.'])
+  })
+
+  it('lets a message that joins several prompts take each of them', () => {
+    let state = addOutgoing(loaded(), 'p1', 'First.')
+    state = addOutgoing(state, 'p2', 'Second.')
+    state = addOutgoing(state, 'p3', 'Elsewhere.')
+    state = applyEvent(state, { type: 'user_message_added', text: 'First.\n\nSecond.' })
+    expect(state.outbox.map((prompt) => prompt.id)).toEqual(['p3'])
+  })
+
+  it('keeps a prompt that only part of a message matches', () => {
+    const state = applyEvent(addOutgoing(loaded(), 'p1', 'rain'), {
+      type: 'user_message_added',
+      text: 'More rain please.',
+    })
+    expect(isOutgoing(state, 'p1')).toBe(true)
+  })
+
+  it('lets a prompt handed back to the input leave the outbox', () => {
+    const state = applyEvent(addOutgoing(loaded(), 'p1', 'Unread.'), { type: 'draft_restored', text: 'Unread.' })
+    expect(state.outbox).toEqual([])
+    expect(state.draft).toBe('Unread.')
+  })
+
+  it('drops sent prompts on a snapshot, which already holds them, and keeps those still on their way', () => {
+    let state = addOutgoing(loaded(), 'p1', 'Taken.')
+    state = markOutgoing(state, 'p1', 'sent')
+    state = addOutgoing(state, 'p2', 'On its way.')
+    state = addOutgoing(state, 'p3', 'Offline.')
+    state = markOutgoing(state, 'p3', 'retrying')
+    state = applySnapshot(state, snapshot({ entries: [user('Taken.')] }))
+    expect(state.outbox.map((prompt) => [prompt.id, prompt.status])).toEqual([
+      ['p2', 'sending'],
+      ['p3', 'retrying'],
+    ])
+  })
+
+  it('lets a snapshot settle a prompt on its way when it shows it last or in the queue', () => {
+    let state = addOutgoing(loaded(), 'p1', 'Shown last.')
+    state = addOutgoing(state, 'p2', 'Queued.')
+    state = addOutgoing(state, 'p3', 'Older.')
+    state = applySnapshot(state, snapshot({ entries: [user('Older.'), user('Shown last.')], queue: ['Queued.'] }))
+    expect(state.outbox.map((prompt) => prompt.id)).toEqual(['p3'])
+  })
+
+  it('takes a refused prompt out, and ignores ids it does not hold', () => {
+    const state = addOutgoing(loaded(), 'p1', 'Refused.')
+    expect(dropOutgoing(state, 'p1').outbox).toEqual([])
+    expect(dropOutgoing(state, 'nope')).toBe(state)
+    expect(markOutgoing(state, 'nope', 'sent')).toBe(state)
+  })
+
+  it('starts empty for every story', () => {
+    expect(initialRoomState('tale').outbox).toEqual([])
+  })
+
+  it('says where each outgoing prompt stands', () => {
+    expect(outgoingLabel('sending')).toMatch(/sending/i)
+    expect(outgoingLabel('retrying')).toMatch(/again/i)
+    expect(outgoingLabel('sent')).toMatch(/sent/i)
+  })
+})
+
+describe('labels', () => {
+  it('says what the connection is doing only while it is not open', () => {
+    expect(connectionLabel('open')).toBe('')
+    expect(connectionLabel('failed')).toBe('')
+    expect(connectionLabel('connecting')).toMatch(/connecting/i)
+    expect(connectionLabel('reconnecting')).toMatch(/reconnecting/i)
+  })
+
+  it('flags the agenda when an item waits on the user or the agenda is broken', () => {
+    const item = (status: AgendaItem['status']): AgendaItem => ({ id: status, title: 'x', status, outcome: '' })
+    expect(agendaFlag({ agenda: [item('open'), item('working')], agendaError: null })).toBeNull()
+    expect(agendaFlag({ agenda: [item('waiting')], agendaError: null })).toMatch(/waits on you/)
+    expect(agendaFlag({ agenda: [], agendaError: 'bad' })).toMatch(/error/)
+  })
+
+  it('flags the clocks when one is full', () => {
+    const clock = (filled: number) => ({ id: 'c', name: 'Storm', segments: 4, filled })
+    expect(clocksFlag({ clocks: [clock(3)] })).toBeNull()
+    expect(clocksFlag({ clocks: [clock(4)] })).toMatch(/full/)
   })
 })

@@ -1,6 +1,8 @@
 """JSON bodies of the HTTP API."""
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+PROMPT_ID_MAX_LENGTH = 64
 
 
 class CreateStoryRequest(BaseModel):
@@ -32,6 +34,8 @@ class StoryList(BaseModel):
 
 class PromptRequest(BaseModel):
     text: str
+    prompt_id: str | None = Field(default=None, min_length=1, max_length=PROMPT_ID_MAX_LENGTH)
+    """Chosen by the client and sent again with every retry of the same prompt, so a retry is taken only once."""
 
 
 class Accepted(BaseModel):

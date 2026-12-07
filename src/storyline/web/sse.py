@@ -9,7 +9,8 @@ from starlette.types import Receive, Scope, Send
 from storyline.room import RoomEvent, RoomSnapshot, event_type_name
 from storyline.web.room_host import RoomSubscription, SubscriptionClosedError
 
-KEEPALIVE_SECONDS = 15.0
+KEEPALIVE_SECONDS = 10.0
+"""Short enough that a client which hears nothing for a few keepalives can tell its connection is dead."""
 KEEPALIVE_MESSAGE = ": keepalive\n\n"
 SNAPSHOT_EVENT_NAME = "snapshot"
 

@@ -2,6 +2,7 @@
  * The room's state as plain data, and the pure functions that carry it forward.
  * Components read this state and call the API client; the protocol logic lives here.
  */
+import type { StreamStatus } from '@/api/sse'
 import type {
   Activity,
   AgendaItem,
@@ -24,6 +25,19 @@ export interface NoticeEntry {
 
 export type LogEntry = Entry | NoticeEntry
 
+/**
+ * Where a prompt the user sent stands before the room shows it: `sending` until the server
+ * answers, `retrying` while the network or the server is down, `sent` once the server took it.
+ */
+export type OutgoingStatus = 'sending' | 'retrying' | 'sent'
+
+/** A prompt the user sent that the room has not shown yet. */
+export interface OutgoingPrompt {
+  id: string
+  text: string
+  status: OutgoingStatus
+}
+
 export interface RoomState {
   /** False until the first snapshot of the connection has arrived. */
   loaded: boolean
@@ -41,6 +55,8 @@ export interface RoomState {
   toolName: string | null
   queue: string[]
   archived: ArchivedConversation | null
+  /** Prompts sent from here that the room has not shown yet, oldest first. */
+  outbox: OutgoingPrompt[]
   /** The text in the input. The room writes to it when it hands a prompt back. */
   draft: string
   /** Counters that go up when the writer changed the files shown in the book. */
@@ -64,6 +80,7 @@ export function initialRoomState(story = ''): RoomState {
     toolName: null,
     queue: [],
     archived: null,
+    outbox: [],
     draft: '',
     scriptRevision: 0,
     loreRevision: 0,
@@ -81,11 +98,87 @@ function archiveNotice(archived: ArchivedConversation): NoticeEntry {
   }
 }
 
+/** The room joins prompts the writer read together with a blank line. */
+const PROMPT_JOINER = '\n\n'
+
+/** Whether `prompt` is `text`, or one of the prompts the room joined into `text`. */
+function isPartOf(prompt: string, text: string): boolean {
+  return (
+    text === prompt ||
+    text.startsWith(`${prompt}${PROMPT_JOINER}`) ||
+    text.endsWith(`${PROMPT_JOINER}${prompt}`) ||
+    text.includes(`${PROMPT_JOINER}${prompt}${PROMPT_JOINER}`)
+  )
+}
+
+/** The outbox without the prompts the room has now shown in `texts`. */
+function settleOutbox(outbox: OutgoingPrompt[], texts: readonly string[]): OutgoingPrompt[] {
+  if (outbox.length === 0 || texts.length === 0) return outbox
+  const left = outbox.filter((prompt) => !texts.some((text) => isPartOf(prompt.text, text)))
+  return left.length === outbox.length ? outbox : left
+}
+
+function lastUserMessage(entries: readonly Entry[]): string | null {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index]!
+    if (entry.kind === 'message' && entry.role === 'user') return entry.text
+  }
+  return null
+}
+
+/**
+ * The outbox after a snapshot. The snapshot holds every prompt the server took before it, and the
+ * events after it bring the rest, so a `sent` prompt is done; one still on its way stays unless
+ * the snapshot already shows it.
+ */
+function outboxAfterSnapshot(outbox: OutgoingPrompt[], snapshot: RoomSnapshot): OutgoingPrompt[] {
+  const unanswered = outbox.filter((prompt) => prompt.status !== 'sent')
+  const last = lastUserMessage(snapshot.entries)
+  return settleOutbox(unanswered, [...(snapshot.queue ?? []), ...(last === null ? [] : [last])])
+}
+
+/** Put a prompt the user just sent in the outbox. */
+export function addOutgoing(state: RoomState, id: string, text: string): RoomState {
+  return { ...state, outbox: [...state.outbox, { id, text, status: 'sending' }] }
+}
+
+/** Change where an outgoing prompt stands; nothing happens when the room has shown it already. */
+export function markOutgoing(state: RoomState, id: string, status: OutgoingStatus): RoomState {
+  const index = state.outbox.findIndex((prompt) => prompt.id === id)
+  if (index === -1 || state.outbox[index]!.status === status) return state
+  const outbox = state.outbox.slice()
+  outbox[index] = { ...outbox[index]!, status }
+  return { ...state, outbox }
+}
+
+/** Take a prompt out of the outbox, e.g. because the server refused it. */
+export function dropOutgoing(state: RoomState, id: string): RoomState {
+  const outbox = state.outbox.filter((prompt) => prompt.id !== id)
+  return outbox.length === state.outbox.length ? state : { ...state, outbox }
+}
+
+export function isOutgoing(state: Pick<RoomState, 'outbox'>, id: string): boolean {
+  return state.outbox.some((prompt) => prompt.id === id)
+}
+
+/** The line under an outgoing prompt in the log. */
+export function outgoingLabel(status: OutgoingStatus): string {
+  switch (status) {
+    case 'sending':
+      return 'Sending…'
+    case 'retrying':
+      return 'Not sent yet. Trying again…'
+    case 'sent':
+      return 'Sent'
+  }
+}
+
 /** Replace the room with `snapshot`. The input carries over; the files are read again. */
 export function applySnapshot(state: RoomState, snapshot: RoomSnapshot): RoomState {
   const archived = snapshot.archived_conversation ?? null
   return {
     ...state,
+    outbox: outboxAfterSnapshot(state.outbox, snapshot),
     loaded: true,
     story: snapshot.story,
     modelName: snapshot.model_name,
@@ -145,11 +238,11 @@ type Reducers = { [T in RoomEventType]: (state: RoomState, event: EventOf<T>) =>
 
 /** What each kind of event does to the room. `parity.test.ts` fails when the protocol gains one without an entry here. */
 export const EVENT_REDUCERS: Reducers = {
-  user_message_added: (state, event) =>
-    withEntries(state, [
-      ...state.entries,
-      { kind: 'message', role: 'user', text: event.text, reply_id: null },
-    ]),
+  user_message_added: (state, event) => ({
+    ...state,
+    entries: [...state.entries, { kind: 'message', role: 'user', text: event.text, reply_id: null }],
+    outbox: settleOutbox(state.outbox, [event.text]),
+  }),
 
   reply_started: (state, event) =>
     withEntries(state, [
@@ -210,7 +303,11 @@ export const EVENT_REDUCERS: Reducers = {
     toolName: event.activity === 'using_tool' ? (event.tool_name ?? null) : null,
   }),
 
-  queue_changed: (state, event) => ({ ...state, queue: [...event.prompts] }),
+  queue_changed: (state, event) => ({
+    ...state,
+    queue: [...event.prompts],
+    outbox: settleOutbox(state.outbox, event.prompts),
+  }),
 
   agenda_changed: (state, event) => ({ ...state, agenda: [...event.items], agendaError: null }),
 
@@ -247,6 +344,7 @@ export const EVENT_REDUCERS: Reducers = {
 
   draft_restored: (state, event) => ({
     ...state,
+    outbox: settleOutbox(state.outbox, [event.text]),
     draft: state.draft.trim() ? `${event.text}\n\n${state.draft}` : event.text,
   }),
 
@@ -276,4 +374,28 @@ export function activityLabel(state: Pick<RoomState, 'activity' | 'toolName'>): 
 
 export function isWorking(state: Pick<RoomState, 'activity'>): boolean {
   return state.activity !== 'idle'
+}
+
+/** What the header says about the connection: nothing while it is open. */
+export function connectionLabel(status: StreamStatus): string {
+  switch (status) {
+    case 'connecting':
+      return 'Connecting…'
+    case 'reconnecting':
+      return 'Reconnecting…'
+    default:
+      return ''
+  }
+}
+
+/** Why the agenda wants attention while it is hidden, or null. */
+export function agendaFlag(state: Pick<RoomState, 'agenda' | 'agendaError'>): string | null {
+  if (state.agendaError !== null) return 'has an error'
+  return state.agenda.some((item) => item.status === 'waiting') ? 'something waits on you' : null
+}
+
+/** Why the clocks want attention while they are hidden, or null. */
+export function clocksFlag(state: Pick<RoomState, 'clocks'>): string | null {
+  const full = state.clocks.some((clock) => clock.segments > 0 && clock.filled >= clock.segments)
+  return full ? 'a clock is full' : null
 }

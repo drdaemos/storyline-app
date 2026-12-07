@@ -87,14 +87,28 @@ export interface RoomStreamOptions {
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>
   initialDelay?: number
   maxDelay?: number
+  /**
+   * How long a connection may stay silent before it counts as dead and is replaced. The server
+   * sends a keepalive every 10 seconds; a phone that slept or changed networks can leave a
+   * connection that never errors and never delivers again.
+   */
+  staleAfter?: number
+  now?: () => number
 }
 
 export interface RoomStream {
   close(): void
+  /** Drop the connection and open a new one now; its snapshot brings the room up to date. */
+  reconnect(): void
+  /** Reconnect when nothing has arrived for `milliseconds`, e.g. when the page comes back from the background. */
+  reconnectIfQuiet(milliseconds: number): void
 }
 
 /** Status codes that retrying cannot fix. */
 const FATAL_STATUSES = new Set([400, 403, 404])
+
+/** A little over two keepalives. */
+export const STALE_AFTER = 25_000
 
 export function streamUrl(story: string): string {
   return `/api/stories/${encodeURIComponent(story)}/events`
@@ -136,7 +150,8 @@ export function routeMessage(message: SseMessage, handlers: RoomStreamHandlers):
 
 /**
  * Open the room's event stream and keep it open: each connection starts with a snapshot that
- * replaces the room state, and a dropped connection is retried with a growing delay.
+ * replaces the room state, a dropped connection is retried with a growing delay, and a
+ * connection that falls silent is dropped and replaced.
  */
 export function connectRoomStream(
   story: string,
@@ -147,26 +162,47 @@ export function connectRoomStream(
   const sleep = options.sleep ?? delay
   const initialDelay = options.initialDelay ?? 500
   const maxDelay = options.maxDelay ?? 10_000
-  const controller = new AbortController()
+  const staleAfter = options.staleAfter ?? STALE_AFTER
+  const now = options.now ?? (() => Date.now())
+  let closed = false
+  /** Aborts the current connection. */
+  let connection = new AbortController()
+  /** Ends the current wait between connections early. */
+  let pause = new AbortController()
+  let skipDelay = false
   let attempt = 0
+  let lastHeard = now()
+  let watchdog: ReturnType<typeof setTimeout> | undefined
+
+  /** Something arrived (or a connection starts): the connection is alive for another `staleAfter`. */
+  function heard(): void {
+    lastHeard = now()
+    clearTimeout(watchdog)
+    const current = connection
+    watchdog = setTimeout(() => current.abort(), staleAfter)
+  }
 
   /** Open the stream; null when the server refused it for good. */
-  async function open(): Promise<ReadableStreamDefaultReader<Uint8Array> | null> {
+  async function open(signal: AbortSignal): Promise<ReadableStreamDefaultReader<Uint8Array> | null> {
     const headers = { Accept: 'text/event-stream', ...(await authHeaders()) }
-    const response = await fetchImpl(streamUrl(story), { headers, signal: controller.signal })
+    const response = await fetchImpl(streamUrl(story), { headers, signal })
     if (response.ok && response.body !== null) return response.body.getReader()
     if (!FATAL_STATUSES.has(response.status)) throw new Error(`The event stream answered ${response.status}`)
     handlers.onStatus('failed', await failureDetail(response))
     return null
   }
 
-  async function pump(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+  async function pump(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal): Promise<void> {
     const decoder = new TextDecoder()
     const parser = new SseParser()
+    // Some streams do not end a pending read when their request is aborted; cancelling the reader does.
+    const cancel = () => void reader.cancel().catch(() => undefined)
+    signal.addEventListener('abort', cancel, { once: true })
     try {
       for (;;) {
         const { done, value } = await reader.read()
-        if (done) return
+        if (done || signal.aborted) return
+        heard()
         for (const message of parser.feed(decoder.decode(value, { stream: true }))) {
           if (!routeMessage(message, handlers)) continue
           handlers.onStatus('open')
@@ -174,29 +210,56 @@ export function connectRoomStream(
         }
       }
     } finally {
+      signal.removeEventListener('abort', cancel)
       reader.releaseLock()
     }
   }
 
   async function run(): Promise<void> {
     handlers.onStatus('connecting')
-    while (!controller.signal.aborted) {
+    while (!closed) {
+      connection = new AbortController()
+      skipDelay = false
+      heard()
       try {
-        const reader = await open()
+        const reader = await open(connection.signal)
         if (reader === null) return
-        await pump(reader)
+        await pump(reader, connection.signal)
       } catch {
-        // A dropped or refused connection is retried below.
+        // A dropped, refused or silent connection is retried below.
+      } finally {
+        clearTimeout(watchdog)
       }
-      if (controller.signal.aborted) return
+      if (closed) return
       handlers.onStatus('reconnecting')
-      await sleep(Math.min(maxDelay, initialDelay * 2 ** attempt), controller.signal)
+      if (skipDelay) continue
+      pause = new AbortController()
+      await sleep(Math.min(maxDelay, initialDelay * 2 ** attempt), pause.signal)
       attempt++
     }
   }
 
+  function reconnect(): void {
+    if (closed) return
+    attempt = 0
+    skipDelay = true
+    connection.abort()
+    pause.abort()
+  }
+
   void run()
-  return { close: () => controller.abort() }
+  return {
+    close: () => {
+      closed = true
+      clearTimeout(watchdog)
+      connection.abort()
+      pause.abort()
+    },
+    reconnect,
+    reconnectIfQuiet: (milliseconds) => {
+      if (now() - lastHeard >= milliseconds) reconnect()
+    },
+  }
 }
 
 async function failureDetail(response: Response): Promise<string> {

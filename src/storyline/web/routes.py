@@ -57,7 +57,7 @@ def create_api_router(*, authenticator: Authenticator, service: StoryService, ke
 
     @route(Operation.SEND_PROMPT, status_code=202, response_model=Accepted)
     async def send_prompt(story: str, body: PromptRequest, user_id: user) -> Accepted:
-        await service.send_prompt(user_id, story, body.text)
+        await service.send_prompt(user_id, story, body.text, body.prompt_id)
         return Accepted()
 
     @route(Operation.INTERRUPT, status_code=204, response_class=Response)

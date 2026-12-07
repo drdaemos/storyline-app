@@ -220,4 +220,174 @@ describe('connectRoomStream', () => {
     await vi.waitFor(() => expect(statuses.at(-1)).toEqual(['failed', 'No such story.']))
     expect(calls).toBe(1)
   })
+
+  it('drops a connection that falls silent and opens a new one, which brings a fresh snapshot', async () => {
+    const seen = recorder()
+    const connections: LiveStream[] = []
+    const stream = connectRoomStream('tale', seen.handlers, {
+      staleAfter: 40,
+      fetchImpl: async () => {
+        const live = liveStream(SNAPSHOT)
+        connections.push(live)
+        return live.response
+      },
+      sleep: async () => undefined,
+    })
+    await vi.waitFor(() => expect(seen.snapshots).toHaveLength(2))
+    stream.close()
+    expect(connections[0]?.cancelled).toBe(true)
+    expect(seen.statuses).toContain('reconnecting')
+  })
+
+  it('keeps a connection that hears keepalives', async () => {
+    const seen = recorder()
+    let calls = 0
+    let live: LiveStream | null = null
+    const stream = connectRoomStream('tale', seen.handlers, {
+      staleAfter: 150,
+      fetchImpl: async () => {
+        calls++
+        live = liveStream(SNAPSHOT)
+        return live.response
+      },
+      sleep: async () => undefined,
+    })
+    await vi.waitFor(() => expect(seen.snapshots).toHaveLength(1))
+    for (let beat = 0; beat < 10; beat++) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      live!.push(': keepalive\n\n')
+    }
+    stream.close()
+    expect(calls).toBe(1)
+    expect(seen.statuses).not.toContain('reconnecting')
+  })
+
+  it('gives up on a connection that never answers, and tries again', async () => {
+    const seen = recorder()
+    let calls = 0
+    const stream = connectRoomStream('tale', seen.handlers, {
+      staleAfter: 30,
+      fetchImpl: (_url, init) => {
+        calls++
+        if (calls > 1) return Promise.resolve(liveStream(SNAPSHOT).response)
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        })
+      },
+      sleep: async () => undefined,
+    })
+    await vi.waitFor(() => expect(seen.snapshots).toHaveLength(1))
+    stream.close()
+    expect(calls).toBe(2)
+  })
+
+  it('replaces a live connection at once when asked to reconnect', async () => {
+    const seen = recorder()
+    const connections: LiveStream[] = []
+    const sleeps: number[] = []
+    const stream = connectRoomStream('tale', seen.handlers, {
+      fetchImpl: async () => {
+        const live = liveStream(SNAPSHOT)
+        connections.push(live)
+        return live.response
+      },
+      sleep: async (milliseconds) => {
+        sleeps.push(milliseconds)
+      },
+    })
+    await vi.waitFor(() => expect(seen.snapshots).toHaveLength(1))
+    stream.reconnect()
+    await vi.waitFor(() => expect(seen.snapshots).toHaveLength(2))
+    stream.close()
+    expect(connections[0]?.cancelled).toBe(true)
+    expect(sleeps).toEqual([])
+  })
+
+  it('cuts the wait between connections short when asked to reconnect', async () => {
+    const seen = recorder()
+    let calls = 0
+    const stream = connectRoomStream('tale', seen.handlers, {
+      initialDelay: 60_000,
+      fetchImpl: async () => {
+        calls++
+        if (calls === 1) throw new TypeError('offline')
+        return liveStream(SNAPSHOT).response
+      },
+    })
+    await vi.waitFor(() => expect(seen.statuses).toContain('reconnecting'))
+    stream.reconnect()
+    await vi.waitFor(() => expect(seen.snapshots).toHaveLength(1))
+    stream.close()
+    expect(calls).toBe(2)
+  })
+
+  it('reconnects when asked only if the stream has been quiet that long', async () => {
+    const seen = recorder()
+    let clock = 0
+    let calls = 0
+    const stream = connectRoomStream('tale', seen.handlers, {
+      now: () => clock,
+      fetchImpl: async () => {
+        calls++
+        return liveStream(SNAPSHOT).response
+      },
+      sleep: async () => undefined,
+    })
+    await vi.waitFor(() => expect(seen.snapshots).toHaveLength(1))
+    clock = 5_000
+    stream.reconnectIfQuiet(15_000)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(calls).toBe(1)
+    clock = 20_000
+    stream.reconnectIfQuiet(15_000)
+    await vi.waitFor(() => expect(seen.snapshots).toHaveLength(2))
+    stream.close()
+    expect(calls).toBe(2)
+  })
+
+  it('opens nothing more once closed', async () => {
+    const seen = recorder()
+    let calls = 0
+    const stream = connectRoomStream('tale', seen.handlers, {
+      fetchImpl: async () => {
+        calls++
+        return liveStream(SNAPSHOT).response
+      },
+      sleep: async () => undefined,
+    })
+    await vi.waitFor(() => expect(seen.snapshots).toHaveLength(1))
+    stream.close()
+    stream.reconnect()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(calls).toBe(1)
+  })
 })
+
+interface LiveStream {
+  response: Response
+  push(chunk: string): void
+  readonly cancelled: boolean
+}
+
+/** A response whose body stays open until the reader cancels it, like a real event stream. */
+function liveStream(...chunks: string[]): LiveStream {
+  const encoder = new TextEncoder()
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null
+  let cancelled = false
+  const body = new ReadableStream<Uint8Array>({
+    start(started) {
+      controller = started
+      for (const chunk of chunks) started.enqueue(encoder.encode(chunk))
+    },
+    cancel() {
+      cancelled = true
+    },
+  })
+  return {
+    response: new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+    push: (chunk) => controller?.enqueue(encoder.encode(chunk)),
+    get cancelled() {
+      return cancelled
+    },
+  }
+}
