@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NARROW_SCREEN, TOUCH_SCREEN, useMediaQuery } from './useMediaQuery'
 
 const props = defineProps<{
@@ -39,7 +39,22 @@ function resize(): void {
   element.style.height = `${element.scrollHeight}px`
 }
 
-onMounted(resize)
+let resizeObserver: ResizeObserver | null = null
+onMounted(() => {
+  resize()
+  if (field.value && typeof ResizeObserver !== 'undefined') {
+    let lastWidth = field.value.clientWidth
+    resizeObserver = new ResizeObserver(() => {
+      if (!field.value || field.value.clientWidth === lastWidth) return
+      lastWidth = field.value.clientWidth
+      resize()
+    })
+    resizeObserver.observe(field.value)
+  }
+})
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+})
 watch(
   () => props.draft,
   async () => {

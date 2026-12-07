@@ -1,6 +1,7 @@
 """Filesystem adapter for one story package."""
 
 import asyncio
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -11,7 +12,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic_ai import ModelMessagesTypeAdapter
 from pydantic_ai.messages import ModelMessage
 
-from storyline.workspace.atomic_file import atomic_write
+from storyline.workspace.atomic_file import atomic_write, replace_with_retry
 from storyline.workspace.contracts import (
     AgendaError,
     AgendaItem,
@@ -44,6 +45,9 @@ STORY_SETTINGS_FILENAME = ".storyline-settings.json"
 SETUP_FILENAME = "story.json"
 SEALED_DIRNAME = "sealed"
 _LORE_NAME_RULE = "Lore filenames must be Markdown filenames beside script.md, or in the sealed folder as sealed/<name>.md."
+_INVALID_LORE_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+_RESERVED_LORE_NAME = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])\s*(\..*)?$", re.IGNORECASE)
+_MAX_LORE_NAME_LENGTH = 200
 _AGENDA_ADAPTER = TypeAdapter(tuple[AgendaItem, ...])
 _CLOCKS_ADAPTER = TypeAdapter(tuple[Clock, ...])
 _ROLLS_ADAPTER = TypeAdapter(tuple[Roll, ...])
@@ -212,6 +216,16 @@ class FileStory:
         """Record the story's setup."""
         await self._locked(partial(atomic_write, self.setup_path, setup.model_dump_json(indent=2).encode("utf-8")))
 
+    async def change_setup(self, *, change: Callable[[StorySetup], StorySetup]) -> StorySetup:
+        """Read, change and write the setup under the write lock, so parallel tool calls apply one after another."""
+
+        def read_change_write() -> StorySetup:
+            updated = change(self._read_setup())
+            atomic_write(self.setup_path, updated.model_dump_json(indent=2).encode("utf-8"))
+            return updated
+
+        return await self._locked(read_change_write)
+
     async def read_message_history(self) -> list[ModelMessage]:
         """Read the complete persisted Pydantic AI conversation history."""
         return await asyncio.to_thread(self._read_message_history)
@@ -222,8 +236,13 @@ class FileStory:
 
     async def write_message_history(self, *, message_history: list[ModelMessage]) -> None:
         """Persist Pydantic AI messages without losing tool call details."""
-        serialized_history = ModelMessagesTypeAdapter.dump_json(message_history)
-        await self._locked(partial(atomic_write, self.conversation_history_path, serialized_history))
+        snapshot = list(message_history)
+
+        def serialize_and_write() -> None:
+            serialized_history = ModelMessagesTypeAdapter.dump_json(snapshot)
+            atomic_write(self.conversation_history_path, serialized_history)
+
+        await self._locked(serialize_and_write)
 
     @property
     def reactions_path(self) -> Path:
@@ -262,13 +281,23 @@ class FileStory:
         """Replace the user's taste profile, which every story in the workspace shares."""
         if self.taste_path is None:
             raise TasteProfileError("This story is not in a workspace, so there is no taste profile to keep.")
-        await self._locked(partial(atomic_write, self.taste_path, checked_taste(content).encode("utf-8")))
+        taste_path = self.taste_path
+        encoded = checked_taste(content).encode("utf-8")
+
+        def write() -> None:
+            if taste_path.exists() and not taste_path.is_file():
+                raise TasteProfileError("The workspace's taste.md path is not a regular file.")
+            atomic_write(taste_path, encoded)
+
+        await self._locked(write)
 
     @staticmethod
     def _read_taste(path: Path) -> str:
+        if not path.is_file():
+            return ""
         try:
             return path.read_text(encoding="utf-8")
-        except FileNotFoundError:
+        except (FileNotFoundError, IsADirectoryError):
             return ""
 
     async def _locked[T](self, operation: Callable[[], T]) -> T:
@@ -291,13 +320,31 @@ class FileStory:
     def _list_lore(self) -> tuple[LoreFile, ...]:
         if not self.root.is_dir():
             return ()
-
-        lore_files = [self._lore_file(path, sealed=False) for path in sorted(self.root.glob("*.md")) if path.name != SCRIPT_FILENAME]
-        lore_files.extend(self._lore_file(path, sealed=True) for path in sorted((self.root / SEALED_DIRNAME).glob("*.md")) if path.is_file())
+        root_resolved = self.root.resolve()
+        lore_files = [
+            self._lore_file(path, sealed=False)
+            for path in sorted(self.root.iterdir(), key=lambda item: item.name)
+            if not path.is_symlink()
+            and path.is_file()
+            and path.suffix.lower() == ".md"
+            and path.name.lower() != SCRIPT_FILENAME
+            and path.resolve().is_relative_to(root_resolved)
+        ]
+        sealed_dir = self.root / SEALED_DIRNAME
+        if sealed_dir.is_dir() and not sealed_dir.is_symlink() and sealed_dir.resolve().is_relative_to(root_resolved):
+            lore_files.extend(
+                self._lore_file(path, sealed=True)
+                for path in sorted(sealed_dir.iterdir(), key=lambda item: item.name)
+                if not path.is_symlink() and path.is_file() and path.suffix.lower() == ".md" and path.resolve().is_relative_to(root_resolved)
+            )
         return tuple(lore_files)
 
     def _lore_file(self, path: Path, *, sealed: bool) -> LoreFile:
-        metadata = lore_metadata(path.read_text(encoding="utf-8"))
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            text = ""
+        metadata = lore_metadata(text)
         return LoreFile(
             filename=path.relative_to(self.root).as_posix(),
             summary=metadata.get("summary") if metadata else None,
@@ -305,18 +352,29 @@ class FileStory:
             sealed=sealed,
         )
 
+    def _check_lore_contained(self, path: Path) -> None:
+        if path.is_symlink() or (path.parent.is_symlink()):
+            raise LoreEditError(f"Lore path cannot be a symbolic link: {path.relative_to(self.root).as_posix()}")
+        if not path.resolve().is_relative_to(self.root.resolve()):
+            raise LoreEditError(_LORE_NAME_RULE)
+
     def _read_existing_lore(self, path: Path) -> str:
+        self._check_lore_contained(path)
         if not path.is_file():
             raise LoreEditError(f"Lore file does not exist: {path.relative_to(self.root).as_posix()}. Use write_lore to create it.")
-        return path.read_text(encoding="utf-8")
+        try:
+            return path.read_text(encoding="utf-8")
+        except UnicodeDecodeError as error:
+            raise LoreEditError(f"Lore file is not valid UTF-8: {path.relative_to(self.root).as_posix()}") from error
 
     def _change_lore(self, filename: str, change: TextChanger, *, create: bool) -> TextEdit:
         path = self._lore_path(filename)
         name = self._lore_name(filename)
+        self._check_lore_contained(path)
         if path.exists() and not path.is_file():
             raise LoreEditError(f"Lore path is not a file: {name}")
         if create:
-            existing = path.read_text(encoding="utf-8") if path.is_file() else ""
+            existing = self._read_existing_lore(path) if path.is_file() else ""
         else:
             existing = self._read_existing_lore(path)
 
@@ -330,7 +388,9 @@ class FileStory:
 
     def _delete_lore(self, filename: str) -> None:
         path = self._lore_path(filename)
-        self._read_existing_lore(path)
+        self._check_lore_contained(path)
+        if not path.is_file():
+            raise LoreEditError(f"Lore file does not exist: {path.relative_to(self.root).as_posix()}. Use write_lore to create it.")
         path.unlink()
 
     def _write_agenda(self, items: tuple[AgendaItem, ...]) -> None:
@@ -391,12 +451,16 @@ class FileStory:
         try:
             return ModelMessagesTypeAdapter.validate_json(serialized_history)
         except ValueError as error:
-            raise ConversationHistoryError(f"Saved conversation history is invalid: {self.conversation_history_path}") from error
+            raise ConversationHistoryError(f"Saved conversation history is invalid: {CONVERSATION_HISTORY_FILENAME}") from error
 
     def _archive_message_history(self) -> str:
-        timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
         archive_path = self.root / f".storyline-history.{timestamp}.broken.json"
-        self.conversation_history_path.replace(archive_path)
+        counter = 1
+        while archive_path.exists():
+            archive_path = self.root / f".storyline-history.{timestamp}.{counter}.broken.json"
+            counter += 1
+        replace_with_retry(self.conversation_history_path, archive_path)
         return archive_path.name
 
     def _lore_path(self, filename: str) -> Path:
@@ -413,11 +477,12 @@ def _lore_parts(filename: str) -> tuple[str, ...]:
     directory, name = (parts[0], parts[1]) if len(parts) == 2 else ("", parts[0])
     if len(parts) > 2 or (len(parts) == 2 and directory != SEALED_DIRNAME):
         raise LoreEditError(_LORE_NAME_RULE)
-    if not name.strip() or name in {".", ".."}:
+    name = name.strip()
+    if not name or name.startswith(".") or _INVALID_LORE_NAME.search(name) is not None or len(name) > _MAX_LORE_NAME_LENGTH:
         raise LoreEditError(_LORE_NAME_RULE)
     if Path(name).suffix == "":
         name = f"{name}.md"
-    if Path(name).suffix.lower() != ".md" or ":" in name or name.lower() == SCRIPT_FILENAME:
+    if Path(name).suffix.lower() != ".md" or name.lower() == SCRIPT_FILENAME or _RESERVED_LORE_NAME.match(name) is not None:
         raise LoreEditError(_LORE_NAME_RULE)
     return (directory, name) if directory else (name,)
 

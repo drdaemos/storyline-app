@@ -23,6 +23,7 @@ export function useFollowScroll(
   const following = ref(options.startAtEnd ?? true)
   const unseen = ref(false)
   let observer: ResizeObserver | null = null
+  let attached: HTMLElement | null = null
   /** Where the last scroll left the container, to tell the reader scrolling up from content growing. */
   let lastTop = 0
 
@@ -69,6 +70,7 @@ export function useFollowScroll(
   onMounted(() => {
     const element = container.value
     if (!element) return
+    attached = element
     element.addEventListener('scroll', onScroll, { passive: true })
     if (following.value) scrollToEnd()
     if (typeof ResizeObserver !== 'undefined') {
@@ -82,7 +84,8 @@ export function useFollowScroll(
   })
 
   onBeforeUnmount(() => {
-    container.value?.removeEventListener('scroll', onScroll)
+    attached?.removeEventListener('scroll', onScroll)
+    attached = null
     observer?.disconnect()
   })
 

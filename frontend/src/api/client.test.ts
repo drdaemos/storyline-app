@@ -206,4 +206,36 @@ describe('API client', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     await expect(listStories()).rejects.toMatchObject({ status: 0, message: 'Could not reach the server.' })
   })
+
+  it('normalizes a token provider failure to a transient ApiError', async () => {
+    setTokenProvider(async () => {
+      throw new Error('Clerk unreachable')
+    })
+    const error = await listStories().catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 0, message: 'Could not reach the server.' })
+    expect(isTransientError(error)).toBe(true)
+  })
+
+  it('times out ordinary requests after DEFAULT_TIMEOUT', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+            })
+        )
+      )
+      const pending = listStories().catch((caught: unknown) => caught)
+      await vi.advanceTimersByTimeAsync(15_000)
+      const error = await pending
+      expect(error).toMatchObject({ status: 0, message: 'The server did not answer in time.' })
+      expect(isTransientError(error)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

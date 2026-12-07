@@ -7,7 +7,9 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
-from storyline.agent import create_writer_agent
+from storyline.agent import create_writer_agent, tool_call_is_sealed
+from storyline.mechanics import resolve_mechanics
+from storyline.registry import MECHANICS
 from storyline.room import RoomEvent, StoryFilesChanged, StoryRoom, ToolCallEntry, ToolCallFinished, ToolCallStarted, transcript_entries
 from storyline.workspace import StorySetup
 from storyline.workspace.file_story import FileStory
@@ -129,3 +131,10 @@ async def test_a_lore_write_on_a_sealed_file_still_tells_listeners_the_lore_chan
     assert events.of(ToolCallStarted)[0].sealed is True
     assert StoryFilesChanged(script=False, lore=True) in events.events
     assert "rewritten" in await story.read_lore(filename="sealed/vera.md")
+
+
+def test_invalid_json_arguments_fail_closed_when_sealed_mechanic_active() -> None:
+    sealed_only = resolve_mechanics(["sealed"], MECHANICS)
+    assert tool_call_is_sealed("read_lore", {"INVALID_JSON": "{truncated"}, sealed_only) is True
+    assert tool_call_is_sealed("edit_lore", {"INVALID_JSON": "{truncated"}, sealed_only) is True
+    assert tool_call_is_sealed("read_lore", {"INVALID_JSON": "{truncated"}, ()) is False

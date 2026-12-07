@@ -1,5 +1,7 @@
 """Tests for a local story package."""
 
+import asyncio
+
 import pytest
 from pydantic_ai import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.messages import UserPromptPart
@@ -8,6 +10,7 @@ from storyline.workspace import (
     ConversationHistoryError,
     LoreEditError,
     LoreFile,
+    StorySetup,
     TextEditError,
     WorkspaceConfigurationError,
     open_workspace,
@@ -15,7 +18,8 @@ from storyline.workspace import (
 from storyline.workspace.file_story import CONVERSATION_HISTORY_FILENAME, STORY_SETTINGS_FILENAME, FileStory
 from storyline.workspace.file_workspace import FileWorkspace
 from storyline.workspace.lore_format import lore_body, lore_metadata
-from storyline.workspace.text_edit import SNIPPET_RADIUS, paragraphs
+from storyline.workspace.taste import TASTE_FILENAME
+from storyline.workspace.text_edit import SNIPPET_RADIUS, paragraphs, replace_unique
 
 LORE_HEADER = "---\nsummary: A mystery reference.\nkeywords: mystery, city\n---\n"
 
@@ -239,3 +243,70 @@ async def test_unreadable_story_settings_fall_back_to_no_model(tmp_path) -> None
     (tmp_path / STORY_SETTINGS_FILENAME).write_text("not json", encoding="utf-8")
 
     assert await story.read_model_name() is None
+
+
+@pytest.mark.asyncio
+async def test_taste_filename_is_reserved_as_a_story_name_and_tolerates_directory(tmp_path) -> None:
+    workspace = FileWorkspace(tmp_path)
+    with pytest.raises(ValueError):
+        await workspace.create_story(name=TASTE_FILENAME)
+
+    story = await workspace.create_story(name="tale")
+    (tmp_path / TASTE_FILENAME).mkdir()
+    assert await story.read_taste() == ""
+
+
+@pytest.mark.asyncio
+async def test_lore_listing_ignores_md_directories_and_symlinks_and_delete_works_on_bad_utf8(tmp_path) -> None:
+    story = FileStory(tmp_path)
+    await story.write_lore(filename="good.md", content=LORE_HEADER + "Ok.")
+    (tmp_path / "folder.md").mkdir()
+    outside = tmp_path.parent / "outside.md"
+    outside.write_text("secret", encoding="utf-8")
+    (tmp_path / "link.md").symlink_to(outside)
+    (tmp_path / "broken.md").write_bytes(b"\xff\xfe\xfd")
+
+    listed = await story.list_lore()
+    assert [item.filename for item in listed] == ["broken.md", "good.md"]
+    await story.delete_lore(filename="broken.md")
+    assert not (tmp_path / "broken.md").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_name", ["a\x00b.md", "con.md", "bad:name.md", f"{'a' * 200}.md", "plain.txt"])
+async def test_lore_filenames_reject_invalid_characters_reserved_names_and_overlong_segments(tmp_path, bad_name: str) -> None:
+    story = FileStory(tmp_path)
+    with pytest.raises(LoreEditError):
+        await story.write_lore(filename=bad_name, content=LORE_HEADER + "Body.")
+
+
+@pytest.mark.asyncio
+async def test_change_setup_serializes_concurrent_updates(tmp_path) -> None:
+    story = FileStory(tmp_path)
+
+    async def enable(mechanic: str) -> StorySetup:
+        return await story.change_setup(
+            change=lambda current: StorySetup(preset=current.preset, mechanics=tuple(dict.fromkeys((*current.mechanics, mechanic))))
+        )
+
+    await asyncio.gather(enable("sealed"), enable("clocks"))
+    final = await story.read_setup()
+    assert {"sealed", "clocks"}.issubset(set(final.mechanics))
+
+
+@pytest.mark.asyncio
+async def test_unreadable_history_error_does_not_leak_absolute_path(tmp_path) -> None:
+    story = FileStory(tmp_path)
+    (tmp_path / CONVERSATION_HISTORY_FILENAME).write_text("not json", encoding="utf-8")
+
+    with pytest.raises(ConversationHistoryError) as exc_info:
+        await story.read_message_history()
+
+    assert str(tmp_path) not in str(exc_info.value)
+    assert CONVERSATION_HISTORY_FILENAME in str(exc_info.value)
+
+
+def test_text_edit_handles_crlf_paragraphs_and_preserves_unstripped_whitespace() -> None:
+    assert [p.text for p in paragraphs("One.\r\n\r\nTwo.\r\n\r\nThree.")] == ["One.", "Two.", "Three."]
+    change = replace_unique("  hello world  ", "  hello   world  ", "  goodbye  ")
+    assert change.text == "  goodbye  "

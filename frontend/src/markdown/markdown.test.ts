@@ -86,6 +86,14 @@ describe('renderMarkdown', () => {
     expect(html).toContain('<p>One.</p>')
     expect(html).toContain('<p class="fresh">Two.</p>')
   })
+
+  it('marks content inside a details block added after freshFrom and resolves reference links inside it', () => {
+    const old = 'Intro.\n\n[ref]: https://example.com\n'
+    const text = `${old}\n<details><summary>Note</summary>See [the ref][ref].</details>\n`
+    const html = renderMarkdown(text, { freshFrom: freshInkStart(old, text) })
+    expect(html).toContain('<details>')
+    expect(html).toContain('<p class="fresh">See <a href="https://example.com"')
+  })
 })
 
 describe('freshInkStart', () => {

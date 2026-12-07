@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { renderMarkdown, stripLoreHeader } from '@/markdown/markdown'
 import type { LoreFileSummary } from '@/protocol/types'
 import { keywordList, loreTitle } from '@/room/format'
@@ -20,8 +20,27 @@ const ROLE_FILENAMES: ReadonlySet<string> = new Set(Object.values(ROLE_FILES))
 const entries = computed(() => props.index.files.filter((file) => !ROLE_FILENAMES.has(file.filename)))
 
 const selected = ref<string | null>(null)
-watch(selected, (filename) => {
-  if (filename) emit('want', filename)
+const filePane = ref<HTMLElement | null>(null)
+const backButton = ref<HTMLButtonElement | null>(null)
+const entryButtons = new Map<string, HTMLButtonElement>()
+
+function setEntryButton(filename: string, element: unknown): void {
+  if (element instanceof HTMLButtonElement) entryButtons.set(filename, element)
+  else entryButtons.delete(filename)
+}
+
+watch(selected, async (filename, previous) => {
+  if (filePane.value) filePane.value.scrollTop = 0
+  if (filename) {
+    emit('want', filename)
+    await nextTick()
+    if (backButton.value && getComputedStyle(backButton.value).display !== 'none') {
+      backButton.value.focus()
+    }
+  } else if (previous) {
+    await nextTick()
+    entryButtons.get(previous)?.focus()
+  }
 })
 // A file that disappears from the index is no longer chosen.
 watch(entries, (list) => {
@@ -44,6 +63,7 @@ const keywords = computed(() => keywordList(currentSummary.value?.keywords))
       <ul v-else class="lore__list">
         <li v-for="file in entries" :key="file.filename">
           <button
+            :ref="(element) => setEntryButton(file.filename, element)"
             type="button"
             class="entry"
             :class="{ 'entry--chosen': file.filename === selected }"
@@ -57,8 +77,8 @@ const keywords = computed(() => keywordList(currentSummary.value?.keywords))
       </ul>
     </nav>
 
-    <article class="lore__file">
-      <button type="button" class="lore__back" @click="selected = null">‹ All lore</button>
+    <article ref="filePane" class="lore__file">
+      <button ref="backButton" type="button" class="lore__back" @click="selected = null">‹ All lore</button>
       <template v-if="selected">
         <p class="lore__filename">{{ selected }}</p>
         <p v-if="keywords.length > 0" class="lore__keywords">{{ keywords.join(' · ') }}</p>

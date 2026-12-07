@@ -6,23 +6,24 @@ dist/
 wheels/
 *.egg-info
 
-# Virtual environments
+# Virtual environments & caches
 .venv
+.coverage
+.coverage.*
+.pytest_cache/
+.ruff_cache/
 
 # Frontend build output
 /static/
 
-# User-specific files
+# Local environment & IDE files
 .env
-golden_dataset/**
-characters/**
-logs/**
-memory/**
-!characters/morgan.yaml
+.env.*
+!.env.default
+.idea/
+.claude/settings.local.json
+.DS_Store
 
-# runtime
-runs/
-examples/
 # local research notes and downloaded articles
 /research/
 

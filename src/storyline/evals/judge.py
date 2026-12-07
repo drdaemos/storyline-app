@@ -216,11 +216,16 @@ class CraftJudge:
         return PairwiseResult(case_name=run_a.case_name, dimensions=dimensions)
 
 
+TOOL_RESULT_CHARACTERS = 300
+
+
 def session_transcript(run: ScenarioRun) -> str:
     """Render a run for the behaviour judge, keeping each part within budget."""
     sections = []
     if run.scenario.judge_notes:
         sections.append(f"<scenario-notes>\n{run.scenario.judge_notes.strip()}\n</scenario-notes>")
+    if run.starting_script.strip():
+        sections.append(f"<starting-script>\n{_clip(run.starting_script, PROSE_CHARACTERS_PER_TURN)}\n</starting-script>")
     for number, turn in enumerate(run.turns, start=1):
         prose = _clip(turn.new_prose, PROSE_CHARACTERS_PER_TURN) or "(no prose added or rewritten)"
         changed = ", ".join(turn.changed_lore) or "none"
@@ -237,8 +242,14 @@ def session_transcript(run: ScenarioRun) -> str:
 
 
 def _describe_call(call: ToolCallRecord) -> str:
-    """A tool call as one line: its name, and for a roll its arguments (the question and odds)."""
-    return f"- {call.name} {call.arguments}" if call.name == ROLL_TOOL else f"- {call.name}"
+    """A tool call as one line: its name, and for a roll its arguments (the question and odds) and outcome."""
+    if call.name != ROLL_TOOL:
+        return f"- {call.name}"
+    line = f"- {call.name} {call.arguments}"
+    if call.result:
+        summary = " ".join(call.result.split())
+        line = f"{line} -> {_clip(summary, TOOL_RESULT_CHARACTERS)}"
+    return line
 
 
 def _lore_section(name: str, content: str) -> str:
@@ -253,13 +264,18 @@ def equal_length(first: str, second: str, limit: int = COMPARED_CHARACTERS) -> t
 
 
 def _cut(text: str, budget: int) -> str:
+    if budget <= 0:
+        return ""
     kept: list[str] = []
     size = 0
     for paragraph in paragraphs(text):
-        if kept and size + len(paragraph.text) > budget:
+        separator = 2 if kept else 0
+        if not kept and len(paragraph.text) > budget:
+            return paragraph.text[:budget].rstrip()
+        if size + separator + len(paragraph.text) > budget:
             break
         kept.append(paragraph.text)
-        size += len(paragraph.text) + 2
+        size += separator + len(paragraph.text)
     return "\n\n".join(kept)
 
 

@@ -63,6 +63,8 @@ class ReaderMechanic(Mechanic):
         Args:
             text: Exactly what the user would see: the pitch as you would send it, or the scene's prose. Nothing the user would not see.
         """
+        if not text.strip():
+            raise ToolFailed("Give the text for the reader to read.")
         try:
             return format_reading(await self.reader(ctx, text))
         except ReadingFailedError as error:

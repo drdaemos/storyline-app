@@ -8,10 +8,10 @@ from pydantic_ai import ModelRequest, ModelResponse, TextPart, ThinkingPart, Too
 from pydantic_ai.messages import ModelMessage, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
-from storyline.agent import ModelNameError, PromptDelivered, TurnOutcome, WritingSession, WritingTurn, create_writer_agent, visible_prompt_text
+from storyline.agent import ModelNameError, PromptDelivered, TurnOutcome, WritingSession, WritingTurn, create_writer_agent, turn_prompt, visible_prompt_text
 from storyline.agent.writing_session import RETRY_REASONING_EFFORT
 from storyline.registry import MECHANICS
-from storyline.workspace.file_story import CONVERSATION_HISTORY_FILENAME, FileStory
+from storyline.workspace.file_story import AGENDA_FILENAME, CONVERSATION_HISTORY_FILENAME, FileStory
 
 DEFAULT_MODEL = "openrouter:default/model"
 
@@ -331,6 +331,77 @@ async def test_undoing_the_last_turn_saves_the_shorter_conversation_and_returns_
 
     assert await session.undo_last_turn() == "First."
     assert await session.undo_last_turn() is None
+
+
+@pytest.mark.asyncio
+async def test_run_tracks_delivered_enqueued_prompts_and_set_model_updates_from_story(tmp_path) -> None:
+    story = _story(tmp_path)
+    agent = create_writer_agent()
+    session = await WritingSession.open(story=story, agent=agent, default_model_name=DEFAULT_MODEL, registry=MECHANICS)
+    calls = 0
+
+    def model(messages: list[ModelMessage], _: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_lore", args={}, tool_call_id="c1")])
+        return ModelResponse(parts=[TextPart(content="Done.")])
+
+    with agent.override(model=FunctionModel(model)):
+        turn = session.turn("Start.")
+        turn.enqueue("Mid-turn note.")
+        await turn.run()
+
+    assert turn.outcome is TurnOutcome.COMPLETED
+    assert turn.undelivered_prompts == ()
+
+    await session.set_model("openrouter:other/model")
+    assert session.model_from_story is True
+
+
+@pytest.mark.asyncio
+async def test_set_model_does_not_mutate_memory_if_writing_fails(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    story = _story(tmp_path)
+    session = await _open(story)
+
+    async def fail_write(*_args: object, **_kwargs: object) -> None:
+        raise OSError("read-only filesystem")
+
+    monkeypatch.setattr(story, "write_model_name", fail_write)
+    with pytest.raises(OSError, match="read-only"):
+        await session.set_model("openrouter:other/model")
+
+    assert session.model_name == DEFAULT_MODEL
+    assert session.model_from_story is False
+
+
+@pytest.mark.asyncio
+async def test_early_cancel_preserves_user_prompt_and_turn_prompt_survives_corrupt_agenda(tmp_path) -> None:
+    story = _story(tmp_path)
+    (tmp_path / AGENDA_FILENAME).write_text("corrupt", encoding="utf-8")
+
+    prompt_parts = await turn_prompt(story, "<story-snapshot> literal user text", (), registry=MECHANICS)
+    assert visible_prompt_text(prompt_parts) == "<story-snapshot> literal user text"
+    assert AGENDA_FILENAME in str(prompt_parts[0])
+
+    started = asyncio.Event()
+
+    async def stall(_: list[ModelMessage], __: AgentInfo) -> AsyncIterator[str]:
+        started.set()
+        await asyncio.Event().wait()
+        yield "never"
+
+    agent = create_writer_agent()
+    session = await WritingSession.open(story=story, agent=agent, default_model_name=DEFAULT_MODEL, registry=MECHANICS)
+    with agent.override(model=FunctionModel(stream_function=stall)):
+        turn = session.turn("Keep this prompt.")
+        task = asyncio.create_task(_consume(turn))
+        await started.wait()
+        turn.cancel()
+        await task
+
+    assert turn.outcome is TurnOutcome.INTERRUPTED
+    assert _user_prompts(await story.read_message_history()) == ["Keep this prompt."]
 
 
 # A response that spends the whole output cap reasoning

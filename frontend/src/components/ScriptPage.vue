@@ -8,13 +8,13 @@ const props = defineProps<{
   script: Loaded
   /** The script as it was when the last turn began; text added after it is fresh ink. */
   baseline: string | null
-  /** The writer is writing: follow the end of the page. */
-  writing: boolean
+  /** The writer is working: follow the end of the page while the reader stays there. */
+  working: boolean
 }>()
 
 const scroller = ref<HTMLElement | null>(null)
 const placed = ref(false)
-const active = computed(() => props.writing || !placed.value)
+const active = computed(() => props.working || !placed.value)
 const { jumpToEnd } = useFollowScroll(scroller, () => props.script.text, { active })
 
 const freshFrom = computed(() => freshInkStart(props.baseline, props.script.text))
@@ -31,13 +31,6 @@ watch(
     placed.value = true
   },
   { immediate: true }
-)
-
-watch(
-  () => props.writing,
-  (isWriting) => {
-    if (isWriting) jumpToEnd()
-  }
 )
 </script>
 

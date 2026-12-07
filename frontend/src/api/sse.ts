@@ -4,7 +4,7 @@
  */
 import { isRoomEvent } from '@/protocol/types'
 import type { RoomEvent, RoomSnapshot } from '@/protocol/types'
-import { authHeaders } from './auth'
+import { authHeaders, hasTokenProvider } from './auth'
 
 export interface SseMessage {
   event: string
@@ -22,6 +22,7 @@ export class SseParser {
   feed(chunk: string): SseMessage[] {
     let text = this.buffer + chunk
     this.buffer = ''
+    if (text.length === 0) return []
     if (this.pendingCarriageReturn && text.startsWith('\n')) text = text.slice(1)
     this.pendingCarriageReturn = false
     const messages: SseMessage[] = []
@@ -105,7 +106,9 @@ export interface RoomStream {
 }
 
 /** Status codes that retrying cannot fix. */
-const FATAL_STATUSES = new Set([400, 403, 404])
+const FATAL_STATUSES = new Set([400, 403, 404, 422])
+/** Consecutive 401s tolerated while a token provider refreshes before declaring sign-out. */
+const MAX_UNAUTHORIZED_RETRIES = 2
 
 /** A little over two keepalives. */
 export const STALE_AFTER = 25_000
@@ -171,6 +174,7 @@ export function connectRoomStream(
   let pause = new AbortController()
   let skipDelay = false
   let attempt = 0
+  let unauthorizedCount = 0
   let lastHeard = now()
   let watchdog: ReturnType<typeof setTimeout> | undefined
 
@@ -182,14 +186,46 @@ export function connectRoomStream(
     watchdog = setTimeout(() => current.abort(), staleAfter)
   }
 
+  function inactive(signal: AbortSignal): boolean {
+    return closed || signal.aborted
+  }
+
+  async function fail(response: Response, signal: AbortSignal, fallback?: string): Promise<null> {
+    const detail = await failureDetail(response, fallback)
+    if (!inactive(signal)) handlers.onStatus('failed', detail)
+    return null
+  }
+
   /** Open the stream; null when the server refused it for good. */
   async function open(signal: AbortSignal): Promise<ReadableStreamDefaultReader<Uint8Array> | null> {
     const headers = { Accept: 'text/event-stream', ...(await authHeaders()) }
+    if (inactive(signal)) return null
     const response = await fetchImpl(streamUrl(story), { headers, signal })
-    if (response.ok && response.body !== null) return response.body.getReader()
+    if (response.ok && response.body !== null) {
+      unauthorizedCount = 0
+      return response.body.getReader()
+    }
+    if (response.status === 401) {
+      unauthorizedCount++
+      if (hasTokenProvider() && unauthorizedCount <= MAX_UNAUTHORIZED_RETRIES) {
+        throw new Error('The event stream answered 401')
+      }
+      return fail(response, signal, 'You are signed out.')
+    }
+    unauthorizedCount = 0
     if (!FATAL_STATUSES.has(response.status)) throw new Error(`The event stream answered ${response.status}`)
-    handlers.onStatus('failed', await failureDetail(response))
-    return null
+    return fail(response, signal)
+  }
+
+  function deliver(messages: SseMessage[], signal: AbortSignal): boolean {
+    for (const message of messages) {
+      if (inactive(signal)) return false
+      if (!routeMessage(message, handlers)) continue
+      if (inactive(signal)) return false
+      handlers.onStatus('open')
+      attempt = 0
+    }
+    return true
   }
 
   async function pump(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal): Promise<void> {
@@ -197,22 +233,29 @@ export function connectRoomStream(
     const parser = new SseParser()
     // Some streams do not end a pending read when their request is aborted; cancelling the reader does.
     const cancel = () => void reader.cancel().catch(() => undefined)
+    if (inactive(signal)) {
+      cancel()
+      reader.releaseLock()
+      return
+    }
     signal.addEventListener('abort', cancel, { once: true })
     try {
       for (;;) {
         const { done, value } = await reader.read()
-        if (done || signal.aborted) return
+        if (done || inactive(signal)) return
         heard()
-        for (const message of parser.feed(decoder.decode(value, { stream: true }))) {
-          if (!routeMessage(message, handlers)) continue
-          handlers.onStatus('open')
-          attempt = 0
-        }
+        if (!deliver(parser.feed(decoder.decode(value, { stream: true })), signal)) return
       }
     } finally {
       signal.removeEventListener('abort', cancel)
       reader.releaseLock()
     }
+  }
+
+  async function waitBeforeRetry(): Promise<void> {
+    pause = new AbortController()
+    await sleep(Math.min(maxDelay, initialDelay * 2 ** attempt), pause.signal)
+    if (!skipDelay) attempt++
   }
 
   async function run(): Promise<void> {
@@ -232,10 +275,7 @@ export function connectRoomStream(
       }
       if (closed) return
       handlers.onStatus('reconnecting')
-      if (skipDelay) continue
-      pause = new AbortController()
-      await sleep(Math.min(maxDelay, initialDelay * 2 ** attempt), pause.signal)
-      attempt++
+      if (!skipDelay) await waitBeforeRetry()
     }
   }
 
@@ -262,11 +302,11 @@ export function connectRoomStream(
   }
 }
 
-async function failureDetail(response: Response): Promise<string> {
+async function failureDetail(response: Response, fallback?: string): Promise<string> {
   const body = parseJson(await response.text().catch(() => ''))
   if (typeof body === 'object' && body !== null && 'detail' in body) {
     const detail = (body as { detail: unknown }).detail
     if (typeof detail === 'string') return detail
   }
-  return `The event stream answered ${response.status}`
+  return fallback ?? `The event stream answered ${response.status}`
 }

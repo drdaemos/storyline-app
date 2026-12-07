@@ -5,6 +5,8 @@ import AuthGate from '@/auth/AuthGate.vue'
 
 <template>
   <AuthGate>
-    <RouterView />
+    <RouterView v-slot="{ Component, route }">
+      <component :is="Component" :key="String(route.params.name ?? route.name ?? '')" />
+    </RouterView>
   </AuthGate>
 </template>

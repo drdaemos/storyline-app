@@ -159,4 +159,38 @@ describe('useStoryFiles', () => {
     expect(files.scriptBaseline.value).toBeNull()
     stop()
   })
+
+  it('ignores an older script response that arrives after a newer revision', async () => {
+    let resolveFirst!: (value: { text: string }) => void
+    let resolveSecond!: (value: { text: string }) => void
+    readScript
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveSecond = resolve)))
+    const { files, scriptRevision, stop } = setup()
+    await nextTick()
+    scriptRevision.value++
+    await nextTick()
+    resolveSecond({ text: 'Newer.' })
+    await settle()
+    expect(files.script.value.text).toBe('Newer.')
+    resolveFirst({ text: 'Stale.' })
+    await settle()
+    expect(files.script.value.text).toBe('Newer.')
+    stop()
+  })
+
+  it('retries a lore file when wanted again after an error', async () => {
+    readLore.mockRejectedValueOnce(new ApiError(500, 'Temporary glitch.'))
+    const { files, stop } = setup()
+    await settle()
+    files.want('plan.md')
+    await settle()
+    expect(files.loreFiles['plan.md']).toMatchObject({ status: 'error', error: 'Temporary glitch.' })
+
+    readLore.mockResolvedValueOnce({ filename: 'plan.md', text: '# Recovered' })
+    files.want('plan.md')
+    await settle()
+    expect(files.loreFiles['plan.md']).toMatchObject({ status: 'ready', text: '# Recovered' })
+    stop()
+  })
 })

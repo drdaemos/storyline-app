@@ -240,6 +240,9 @@ class Story(Protocol):
     async def write_setup(self, *, setup: StorySetup) -> None:
         """Record the story's setup."""
 
+    async def change_setup(self, *, change: Callable[[StorySetup], StorySetup]) -> StorySetup:
+        """Read, change and write the setup as one step, so concurrent changes never overwrite each other."""
+
     async def read_message_history(self) -> list[ModelMessage]:
         """Return the complete persisted Pydantic AI conversation history."""
 
@@ -268,8 +271,8 @@ class Workspace(Protocol):
     async def list_stories(self) -> tuple[str, ...]:
         """Return the names of every story, sorted."""
 
-    async def create_story(self, *, name: str) -> Story:
-        """Create a new, empty story."""
+    async def create_story(self, *, name: str, setup: StorySetup | None = None) -> Story:
+        """Create a new story, optionally writing its initial setup atomically."""
 
     async def open_story(self, *, name: str) -> Story:
         """Open an existing story."""

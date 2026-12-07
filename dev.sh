@@ -10,6 +10,11 @@ fi
 
 uv run -m storyline.cli serve --port 8000 --reload &
 backend=$!
-trap 'kill "$backend" 2>/dev/null || true' EXIT INT TERM
+cleanup() {
+  pkill -P "$backend" 2>/dev/null || true
+  kill "$backend" 2>/dev/null || true
+  wait "$backend" 2>/dev/null || true
+}
+trap cleanup EXIT
 
 npm run --prefix frontend dev

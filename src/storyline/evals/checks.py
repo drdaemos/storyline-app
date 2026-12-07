@@ -20,6 +20,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from functools import cache
 from pathlib import Path
 
@@ -81,6 +82,7 @@ class Check:
 def words(text: str) -> list[str]:
     """Lower-case word tokens, splitting "n't" contractions the way NLTK does so "couldn't" yields "could"."""
     normalized = text.lower().replace("’", "'").replace("‘", "'")
+    normalized = re.sub(r"\bcan't\b", "can", normalized)
     normalized = re.sub(r"n't\b", " ", normalized)
     return re.findall(r"[a-z0-9]+", normalized)
 
@@ -118,7 +120,13 @@ def short_paragraph_rate(text: str) -> Finding:
     """Non-dialogue paragraphs of at most five words per 1000 characters (EQ-Bench staccato index)."""
     if not text:
         return Finding(0.0, "no text")
-    short = [paragraph.text for paragraph in paragraphs(text) if paragraph.text.lstrip()[:1] not in DIALOGUE_OPENERS and len(words(paragraph.text)) <= SHORT_PARAGRAPH_WORDS]
+    short = [
+        paragraph.text
+        for paragraph in paragraphs(text)
+        if not paragraph.text.lstrip().startswith("#")
+        and paragraph.text.lstrip()[:1] not in DIALOGUE_OPENERS
+        and 0 < len(words(paragraph.text)) <= SHORT_PARAGRAPH_WORDS
+    ]
     return Finding(round(len(short) / (len(text) / 1000), 2), " | ".join(short[:5]) or "none")
 
 
@@ -128,12 +136,24 @@ def self_repetition(turns: Sequence[TurnRecord]) -> Finding:
     repeated: Counter[str] = Counter()
     total = 0
     for turn in turns:
-        grams = list(_ngrams(words(turn.new_prose), REPEAT_NGRAM))
+        grams = list(_ngrams(words(_added_prose(turn)), REPEAT_NGRAM))
         total += len(grams)
         repeated.update(gram for gram in grams if gram in seen)
         seen.update(grams)
     share = round(sum(repeated.values()) / total * 100, 2) if total else 0.0
     return Finding(share, ", ".join(f"{gram} ×{count}" for gram, count in repeated.most_common(5)) or "none")
+
+
+def _added_prose(turn: TurnRecord) -> str:
+    """Paragraphs newly inserted in this turn, excluding paragraphs merely revised in place."""
+    before = [paragraph.text for paragraph in paragraphs(turn.script_before)]
+    after = [paragraph.text for paragraph in paragraphs(turn.script_after)]
+    matcher = SequenceMatcher(None, before, after)
+    added: list[str] = []
+    for tag, _, _, j1, j2 in matcher.get_opcodes():
+        if tag == "insert":
+            added.extend(after[j1:j2])
+    return "\n\n".join(added)
 
 
 def writes_when_expected(run: ScenarioRun) -> Check:
@@ -168,7 +188,7 @@ def replies_leave_prose_in_the_story(run: ScenarioRun) -> Check:
     for number, turn in enumerate(run.turns, start=1):
         copied = set(_ngrams(words(turn.reply), COPIED_PROSE_WORDS)) & set(_ngrams(words(turn.new_prose), COPIED_PROSE_WORDS))
         if copied:
-            problems.append(f"turn {number}: reply repeats prose ({next(iter(copied))})")
+            problems.append(f"turn {number}: reply repeats prose ({min(copied)})")
     return Check(not problems, "; ".join(problems) or "no reply repeats prose")
 
 

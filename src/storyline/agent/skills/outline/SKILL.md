@@ -14,4 +14,4 @@ An outline gives the writing a direction without fixing every step. Build it whe
 5. Follow the trust level for plot turns. At decide and tell, write the outline into plan.md and tell the user the shape in a few lines; at propose, show the shape and wait for a yes before writing it in. Bring alternatives only at ask first or when the user asks.
 6. Update plan.md in small pieces rather than rewriting the whole file, Put the work of the next scene on the agenda as steps (write it in parts, update the lore after); the scenes themselves stay in plan.md.
 
-Keep secrets and twists the reader should discover out of the reply when the user wants to be surprised; record them in plan.md.
+Keep secrets and twists the reader should discover out of the reply when the user wants to be surprised; record them in a sealed file when the story has the sealed mechanic, or in plan.md otherwise.

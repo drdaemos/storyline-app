@@ -359,7 +359,7 @@ onMounted(() => {
 
 /* The page is dark, but the radios sit on paper: draw them as on light paper so an empty one does not look filled. */
 .kind__radio {
-  color-scheme: light;
+  color-scheme: var(--color-scheme-paper);
   accent-color: var(--accent);
 }
 

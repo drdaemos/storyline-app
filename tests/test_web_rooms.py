@@ -236,3 +236,38 @@ async def test_a_quiet_subscription_reports_a_timeout_instead_of_an_event(tmp_pa
 
     assert await subscription.next_event(timeout=0.01) is None
     subscription.close()
+
+
+@pytest.mark.asyncio
+async def test_a_slow_subscriber_is_closed_when_its_queue_fills(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    await _workspace_with_story(tmp_path)
+    monkeypatch.setattr("storyline.web.room_host.SUBSCRIPTION_QUEUE_MAXSIZE", 2)
+    writer = ScriptedWriter("a", "b", "c", "d", "e", "f")
+    host = room_host(tmp_path / "workspace", model=writer.model)
+    subscription = await host.subscribe(LOCAL, "harbor")
+
+    async with host.use(LOCAL, "harbor") as room:
+        await room.send_prompt("Write.")
+        await room.wait_until_idle()
+
+    with pytest.raises(SubscriptionClosedError):
+        for _ in range(10):
+            await subscription.next_event(timeout=0.1)
+
+
+@pytest.mark.asyncio
+async def test_a_room_waiting_for_idle_is_not_evicted_when_a_second_turn_starts(tmp_path) -> None:
+    await _workspace_with_story(tmp_path)
+    first = ScriptedWriter("One ", "two.", hold_after=1)
+    host = room_host(tmp_path / "workspace", model=first.model)
+
+    async with host.use(LOCAL, "harbor") as room:
+        await room.send_prompt("First.")
+        await asyncio.wait_for(first.holding.wait(), 5)
+    assert host.open_rooms == 1
+
+    async with host.use(LOCAL, "harbor") as room_again:
+        await room_again.send_prompt("Second.")
+    first.release.set()
+    await host.wait_until_idle()
+    assert host.open_rooms == 0

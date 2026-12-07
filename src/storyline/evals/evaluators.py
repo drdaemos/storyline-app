@@ -55,7 +55,7 @@ class ProseDiagnostics(Evaluator[Scenario, ScenarioRun, None]):
 
     def evaluate(self, ctx: RunContext) -> dict[str, EvaluationReason]:
         run = ctx.output
-        prose = "\n\n".join(turn.new_prose for turn in run.turns if turn.new_prose)
+        prose = run.written_prose
         results = {
             "slop_index": checks.slop_index(prose),
             "stock_words": checks.stock_vocabulary(prose),

@@ -47,24 +47,53 @@ function detailOf(body: unknown, status: number): string {
   return `The server answered ${status}.`
 }
 
+export const DEFAULT_TIMEOUT = 15_000
+
 export interface RequestOptions {
   /** Give up on an answer after this many milliseconds; a phone that lost its network may otherwise wait for minutes. */
   timeout?: number
 }
 
+function authHeadersWithSignal(signal: AbortSignal): Promise<Record<string, string>> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new Error('Request aborted while fetching token.'))
+    if (signal.aborted) {
+      onAbort()
+      return
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    authHeaders().then(
+      (headers) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(headers)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      }
+    )
+  })
+}
+
 async function request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json', ...(await authHeaders()) }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const timeout = options.timeout ?? DEFAULT_TIMEOUT
   const controller = new AbortController()
   let timedOut = false
   const timer =
-    options.timeout === undefined
-      ? undefined
-      : setTimeout(() => {
+    timeout > 0
+      ? setTimeout(() => {
           timedOut = true
           controller.abort()
-        }, options.timeout)
+        }, timeout)
+      : undefined
   try {
+    let headers: Record<string, string>
+    try {
+      headers = { Accept: 'application/json', ...(await authHeadersWithSignal(controller.signal)) }
+    } catch {
+      throw new ApiError(0, timedOut ? 'The server did not answer in time.' : 'Could not reach the server.')
+    }
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
     let response: Response
     try {
       response = await fetch(path, {

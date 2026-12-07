@@ -30,6 +30,8 @@ def set_clock(
         raise ClockError("A clock needs a name.")
     if not MIN_SEGMENTS <= segments <= MAX_SEGMENTS:
         raise ClockError(f"A clock has {MIN_SEGMENTS} to {MAX_SEGMENTS} segments, not {segments}.")
+    if at_paragraph < 0:
+        raise ClockError("Paragraph position must be non-negative.")
     if clock_id is None:
         return (
             *clocks,
@@ -44,8 +46,12 @@ def tick_clock(clocks: Sequence[Clock], clock_id: str, *, by: int, at_paragraph:
     """Return the clocks with one moved by ``by`` segments (negative to roll back), kept within 0 and its segments, and marked moved at ``at_paragraph``."""
     if by == 0:
         raise ClockError("Tick by a number other than 0; use a negative number to roll a clock back.")
+    if at_paragraph < 0:
+        raise ClockError("Paragraph position must be non-negative.")
     current = _find(clocks, clock_id)
-    moved = current.model_copy(update={"filled": max(0, min(current.segments, current.filled + by)), "moved_at": at_paragraph})
+    new_filled = max(0, min(current.segments, current.filled + by))
+    new_moved_at = at_paragraph if new_filled != current.filled else current.moved_at
+    moved = current.model_copy(update={"filled": new_filled, "moved_at": new_moved_at})
     return tuple(moved if clock.id == clock_id else clock for clock in clocks)
 
 
@@ -75,7 +81,7 @@ def is_stalled(clock: Clock, now: int) -> bool:
 def render_clock(clock: Clock, *, now: int | None = None) -> str:
     """Render one clock such as ``3f2a9c1d Vera's patience: 3/6, hidden, last moved at ¶12. Planted: … When full: she leaves.``
 
-    With ``now``, a clock one tick from full is marked DUE and one that has not moved for a while STALLED.
+    A clock one tick from full is marked DUE; with ``now``, one that has not moved for a while is marked STALLED.
     """
     line = f"{clock.id} {clock.name}: {clock.filled}/{clock.segments}, {'visible' if clock.visible else 'hidden'}, last moved at ¶{clock.moved_at}."
     if clock.full:

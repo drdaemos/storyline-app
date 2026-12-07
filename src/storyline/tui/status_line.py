@@ -1,5 +1,6 @@
 """One-line status and key hints shown below the prompt."""
 
+from rich.text import Text
 from textual.reactive import reactive
 from textual.widget import Widget
 
@@ -16,7 +17,7 @@ class StatusLine(Widget):
     text: reactive[str] = reactive("")
     has_unseen_messages: reactive[bool] = reactive(False)
 
-    def render(self) -> str:
+    def render(self) -> Text:
         if self.has_unseen_messages:
-            return f"{self.text} · {NEW_MESSAGES_STATUS}"
-        return self.text
+            return Text(f"{self.text} · {NEW_MESSAGES_STATUS}")
+        return Text(self.text)

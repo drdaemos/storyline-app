@@ -254,6 +254,48 @@ async def test_an_invalid_environment_model_fails_the_tool_and_says_so(tmp_path,
     assert narrator.prompts == []
 
 
+@pytest.mark.asyncio
+async def test_missing_openrouter_key_for_review_model_fails_the_tool_not_the_turn(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(REVIEW_MODEL_ENV_VAR, "openrouter:anthropic/claude-sonnet-5")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    story = await story_with(tmp_path)
+    model = _writer(Reviewer())
+    session = await WritingSession.open(story=story, agent=create_writer_agent(model=model), model=model, registry=MECHANICS)
+    turn = session.turn("I walk up to the guard.")
+    await turn.run()
+
+    [result] = tool_returns(turn.new_messages)
+    assert turn.outcome is TurnOutcome.COMPLETED
+    assert result.outcome == "failed"
+    assert "OPENROUTER_API_KEY" in str(result.content)
+
+
+@pytest.mark.asyncio
+async def test_the_reviewer_sees_steering_added_mid_turn(tmp_path) -> None:
+    reviewer = Reviewer()
+    story = await story_with(tmp_path)
+    calls = 0
+
+    def writer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        if "request_review" not in {tool.name for tool in info.function_tools}:
+            return reviewer._respond(messages, info)
+        calls += 1
+        if calls == 1:
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_lore", args={}, tool_call_id="c1")])
+        if calls == 2:
+            return ModelResponse(parts=[ToolCallPart(tool_name="request_review", args={"plan": PLAN}, tool_call_id="c2")])
+        return ModelResponse(parts=[TextPart(content="Done.")])
+
+    session = await WritingSession.open(story=story, agent=create_writer_agent(), model=FunctionModel(writer), registry=MECHANICS)
+    turn = session.turn("Start the meeting.")
+    turn.enqueue("Keep Vera suspicious.")
+    await turn.run()
+
+    assert "Start the meeting." in reviewer.prompts[0][1]
+    assert "Keep Vera suspicious." in reviewer.prompts[0][1]
+
+
 # Registration and sealing
 
 

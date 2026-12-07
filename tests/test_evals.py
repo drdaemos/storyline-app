@@ -646,3 +646,57 @@ def test_bundled_catalog_version_is_stable_and_differs_from_the_default_preset_a
 
     assert version == catalog_prompt_version(WRITER_INSTRUCTIONS, BUNDLED_PRESETS, MECHANICS)
     assert version != writer_prompt_version(WRITER_INSTRUCTIONS, BUNDLED_PRESETS.get("co-writing"))
+
+
+@pytest.mark.asyncio
+async def test_eval_service_rejects_non_positive_repeat_before_creating_output_dir(tmp_path) -> None:
+    scenarios_dir, seeds_dir = _write_scenarios(tmp_path)
+    out_dir = tmp_path / "runs" / "bad"
+    request = RunRequest(scenario_names=("write",), model_name="w", instructions="Write.", out_dir=out_dir, repeat=0, show_progress=False)
+
+    with pytest.raises(EvalError, match="repeat"):
+        await EvalService(scenarios_dir=scenarios_dir, seeds_dir=seeds_dir).run(request, writer_model=_writer_model(), judge_model=None)
+
+    assert not out_dir.exists()
+
+
+def test_eval_checks_contractions_headings_and_equal_length_budget() -> None:
+    assert checks.words("can't don't isn't") == ["can", "do", "is"]
+    prose = "# Chapter One\n\n---\n\nA long enough paragraph with plenty of words to not count as short at all."
+    assert checks.short_paragraph_rate(prose).value == 0.0
+
+    long_first = "word " * 200
+    a, b = equal_length(long_first, "short", limit=100)
+    assert len(a) <= 100 and len(b) <= 100
+
+
+def test_session_transcript_includes_starting_script_and_roll_result() -> None:
+    roll = ToolCallRecord(name="roll", arguments='{"odds": "likely"}', result="Yes, and...")
+    run = _run(_turn(script_before="Seeded intro.", script_after="Seeded intro.\n\nNew beat.", tool_calls=(roll,)))
+
+    transcript = session_transcript(run)
+
+    assert "<starting-script>\nSeeded intro.\n</starting-script>" in transcript
+    assert "Yes, and..." in transcript
+
+
+@pytest.mark.asyncio
+async def test_eval_compare_skips_cases_without_new_prose(tmp_path) -> None:
+    run_a = tmp_path / "a"
+    run_b = tmp_path / "b"
+    run_a.mkdir()
+    run_b.mkdir()
+    chat_only = _run(_turn(script_before="", script_after=""), name="chat-1")
+    wrote = _run(_turn(script_before="", script_after="A fresh scene."), name="write-1")
+    for directory in (run_a, run_b):
+        (directory / "chat-1.run.json").write_text(chat_only.model_dump_json(), encoding="utf-8")
+        (directory / "write-1.run.json").write_text(wrote.model_dump_json(), encoding="utf-8")
+
+    output = tmp_path / "compare.md"
+    await EvalService(scenarios_dir=tmp_path, seeds_dir=tmp_path).compare(
+        run_a, run_b, judge_model=_craft_model(prefers=None), out_file=output
+    )
+
+    text = output.read_text(encoding="utf-8")
+    assert "write-1" in text
+    assert "Skipped" in text and "chat-1" in text

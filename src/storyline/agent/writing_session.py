@@ -13,7 +13,7 @@ from typing import Self
 from uuid import uuid4
 
 from pydantic_ai import Agent, AgentRun
-from pydantic_ai.exceptions import RunCancelled, UnexpectedModelBehavior
+from pydantic_ai.exceptions import RunCancelled, UnexpectedModelBehavior, UserError
 from pydantic_ai.messages import AgentStreamEvent, EnqueuedMessagesEvent, HandleResponseEvent, ModelMessage, ModelRequest, ModelResponse, UserPromptPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.openrouter import OpenRouterModelSettings
@@ -22,7 +22,7 @@ from pydantic_ai.usage import RunUsage
 from storyline.agent.assembly import RunAssembly, assemble
 from storyline.agent.history import actionable_history, without_last_turn
 from storyline.agent.models import resolve_model, validate_model_name
-from storyline.agent.story_context import turn_prompt
+from storyline.agent.story_context import turn_prompt, visible_prompt_text
 from storyline.agent.writer import DEFAULT_MODEL_NAME
 from storyline.agent.writer_tools import mechanic_toolset
 from storyline.mechanics import Mechanic, MechanicError, resolve_mechanics
@@ -196,6 +196,7 @@ class WritingTurn:
 
     async def _drive(self, *, stream: bool) -> AsyncIterator[TurnEvent]:
         run: AgentRun[Story, str] | None = None
+        previous = self._history.messages
         try:
             if self._model_override is None:
                 await self._story.write_model_name(model_name=self._model_name)
@@ -205,35 +206,43 @@ class WritingTurn:
             previous = self._history.messages
             # The prompt is kept from the start, so a turn that dies before it saves anything still leaves what the user asked.
             await self._history.save([*previous, ModelRequest(parts=[UserPromptPart(content=prompt)])])
-            user_prompt: str | None = prompt
+            if self._cancel_requested:
+                self._outcome = TurnOutcome.INTERRUPTED
+                return
+            user_prompt: list[str] | None = prompt
             history = previous
             settings: OpenRouterModelSettings | None = None
             usage = RunUsage()
             while True:
                 try:
-                    async with self._agent.iter(
-                        user_prompt,
-                        deps=self._story,
-                        message_history=history,
-                        model=model,
-                        model_settings=settings,
-                        instructions=setup.assembly.instructions,
-                        capabilities=list(setup.assembly.capabilities),
-                        toolsets=[mechanic_toolset(self._registry), *setup.assembly.toolsets],
-                    ) as run:
-                        self._run = run
-                        for enqueued in self._enqueued:
-                            self._hand_over(enqueued)
-                        if self._cancel_requested:
-                            run.cancel()
-                        async for node in run:
-                            if Agent.is_model_request_node(node) or Agent.is_call_tools_node(node):
-                                if stream:
-                                    async with node.stream(run.ctx) as events:
-                                        async for event in events:
-                                            yield self._translate(event)
-                            if Agent.is_call_tools_node(node):
-                                await self._history.save(run.all_messages())
+                    try:
+                        async with self._agent.iter(
+                            user_prompt,
+                            deps=self._story,
+                            message_history=history,
+                            model=model,
+                            model_settings=settings,
+                            instructions=setup.assembly.instructions,
+                            capabilities=list(setup.assembly.capabilities),
+                            toolsets=[mechanic_toolset(self._registry), *setup.assembly.toolsets],
+                        ) as run:
+                            self._run = run
+                            for enqueued in self._enqueued:
+                                self._hand_over(enqueued)
+                            if self._cancel_requested:
+                                run.cancel()
+                            seen_model_request = False
+                            async for node in run:
+                                if Agent.is_model_request_node(node):
+                                    if seen_model_request:
+                                        await self._history.save([*run.all_messages(), node.request])
+                                    seen_model_request = True
+                                if Agent.is_model_request_node(node) or Agent.is_call_tools_node(node):
+                                    if stream:
+                                        async with node.stream(run.ctx) as events:
+                                            async for event in events:
+                                                yield self._translate(event)
+                    finally:
                         self._run = None
                     break
                 except UnexpectedModelBehavior as error:
@@ -247,42 +256,70 @@ class WritingTurn:
                     await self._history.save(history)
                     user_prompt = None
                     settings = OpenRouterModelSettings(openrouter_reasoning={"effort": RETRY_REASONING_EFFORT})
-                    self._run = None
                     for enqueued in self._enqueued:
                         if not enqueued.delivered:
                             enqueued.delivery_id = None
-            await self._history.save(run.all_messages())
+            all_messages = run.all_messages()
+            await self._history.save(all_messages)
             self._reply = run.result.output if run.result is not None else ""
             self._new_messages = run.new_messages() if user_prompt is not None else self._history.messages[len(previous) :]
+            if not stream:
+                self._mark_delivered_from_messages(self._new_messages)
             usage.incr(run.usage)
             self._usage = usage
             self._outcome = TurnOutcome.COMPLETED
         except RunCancelled as error:
-            await self._history.save(error.all_messages())
+            messages = error.all_messages()
+            if len(messages) > len(previous):
+                await self._history.save(messages)
             self._outcome = TurnOutcome.INTERRUPTED
         except asyncio.CancelledError:
             self._outcome = TurnOutcome.INTERRUPTED
             if run is not None:
-                await self._history.save(run.all_messages())
+                messages = run.all_messages()
+                if len(messages) > len(previous):
+                    await self._history.save(messages)
             raise
         except Exception as error:
             self._error = error
             self._outcome = TurnOutcome.FAILED
             if run is not None:
-                await self._history.save(run.all_messages())
+                messages = run.all_messages()
+                if len(messages) > len(previous):
+                    await self._history.save(messages)
         finally:
             self._run = None
 
     def _hand_over(self, prompt: _EnqueuedPrompt) -> None:
         if self._run is not None and prompt.delivery_id is None:
-            prompt.delivery_id = self._run.enqueue(prompt.text)
+            try:
+                prompt.delivery_id = self._run.enqueue(prompt.text)
+            except UserError:
+                self._run = None
+
+    def _mark_delivered_from_messages(self, new_messages: list[ModelMessage]) -> None:
+        """When running without streaming events, infer delivered enqueued prompts from the messages added after the first request."""
+        if not self._enqueued:
+            return
+        follow_up_texts = [
+            text
+            for message in new_messages[1:]
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+            if isinstance(part, UserPromptPart) and (text := visible_prompt_text(part.content)) is not None
+        ]
+        for text in follow_up_texts:
+            for enqueued in self._enqueued:
+                if not enqueued.delivered and enqueued.text == text:
+                    enqueued.delivered = True
+                    break
 
     def _translate(self, event: AgentStreamEvent | HandleResponseEvent) -> TurnEvent:
         if isinstance(event, EnqueuedMessagesEvent):
-            for prompt in self._enqueued:
-                if prompt.delivery_id == event.enqueue_id:
-                    prompt.delivered = True
-                    return PromptDelivered(enqueue_id=prompt.id)
+            for enqueued in self._enqueued:
+                if enqueued.delivery_id == event.enqueue_id:
+                    enqueued.delivered = True
+                    return PromptDelivered(enqueue_id=enqueued.id)
         return event
 
 
@@ -387,8 +424,9 @@ class WritingSession:
     async def set_model(self, model_name: str) -> None:
         """Use a model from the next turn on and remember it in the story; raise ``ModelNameError`` for a name no turn could run on."""
         validate_model_name(model_name)
-        self._model_name = model_name
         await self._story.write_model_name(model_name=model_name)
+        self._model_name = model_name
+        self.model_from_story = True
 
     async def clear(self) -> None:
         """Start a new conversation; the story's script and lore are unchanged."""

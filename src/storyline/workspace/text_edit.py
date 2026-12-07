@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from storyline.workspace.contracts import TextEditError
 
 SNIPPET_RADIUS = 150
-PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n\s*")
+PARAGRAPH_BREAK = re.compile(r"\r?\n[ \t]*\r?\n\s*")
 _QUOTE_EQUIVALENTS = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
 
 
@@ -78,12 +78,15 @@ def _locate(document: str, find: str) -> tuple[int, int]:
 
     normalized_document, spans = _normalize_with_spans(document)
     normalized_find, _ = _normalize_with_spans(find)
-    normalized_find = normalized_find.strip()
-    if normalized_find:
-        matches = [match.start() for match in re.finditer(re.escape(normalized_find), normalized_document)]
+    stripped_find = normalized_find.strip()
+    candidates = [normalized_find] if normalized_find == stripped_find else [normalized_find, stripped_find]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        matches = [match.start() for match in re.finditer(re.escape(candidate), normalized_document)]
         if len(matches) == 1:
             first = matches[0]
-            last = first + len(normalized_find) - 1
+            last = first + len(candidate) - 1
             return spans[first][0], spans[last][1]
         if len(matches) > 1:
             raise TextEditError(f"find matches {len(matches)} places. Include more surrounding text so it matches exactly once.")

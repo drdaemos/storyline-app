@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 from rich.console import RenderableType
+from rich.markup import escape
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import VerticalScroll
@@ -75,7 +76,7 @@ class ToolLogEntry(Collapsible):
         self._details.update(self._details_text(result))
 
     def _heading(self, outcome: str) -> str:
-        return f"{self._tool_name} · {outcome}" + (" · sealed" if self._sealed else "")
+        return escape(f"{self._tool_name} · {outcome}" + (" · sealed" if self._sealed else ""))
 
     def _details_text(self, result: str | None) -> Text:
         if self._sealed:
@@ -90,6 +91,9 @@ class ActivityLine(Static):
     ActivityLine { display: none; color: $text-muted; text-style: italic; }
     ActivityLine.-active { display: block; }
     """
+
+    def __init__(self) -> None:
+        super().__init__(markup=False)
 
     def show(self, activity: str) -> None:
         """Show ``activity``, or hide the line when it is empty."""
@@ -188,9 +192,12 @@ class MessageLog(VerticalScroll):
         await self._mount_entries(widgets)
 
     async def clear(self) -> None:
-        """Remove every entry."""
+        """Remove every entry and re-anchor auto-follow at the bottom."""
         self._tool_entries.clear()
         await self.query_children(".message").remove()
+        self._reader_away = False
+        self.anchor()
+        self.post_message(self.ReachedBottom())
 
     async def _mount_entries(self, widgets: Sequence[Widget]) -> None:
         if widgets:

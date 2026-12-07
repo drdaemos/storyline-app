@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import type { ToolCallEntry } from '@/protocol/types'
 import { outcomeTone, prettyJson } from '@/room/format'
 
@@ -8,6 +8,13 @@ const props = defineProps<{ entry: ToolCallEntry }>()
 const open = ref(false)
 /** A sealed call keeps its arguments and result hidden until the user chooses to see them. */
 const revealed = ref(false)
+watch(
+  () => props.entry.tool_call_id,
+  () => {
+    open.value = false
+    revealed.value = false
+  }
+)
 const sealed = computed(() => props.entry.sealed === true)
 const detailsId = useId()
 const tone = computed(() => outcomeTone(props.entry.outcome))

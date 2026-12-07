@@ -101,21 +101,39 @@ function archiveNotice(archived: ArchivedConversation): NoticeEntry {
 /** The room joins prompts the writer read together with a blank line. */
 const PROMPT_JOINER = '\n\n'
 
-/** Whether `prompt` is `text`, or one of the prompts the room joined into `text`. */
-function isPartOf(prompt: string, text: string): boolean {
-  return (
-    text === prompt ||
-    text.startsWith(`${prompt}${PROMPT_JOINER}`) ||
-    text.endsWith(`${PROMPT_JOINER}${prompt}`) ||
-    text.includes(`${PROMPT_JOINER}${prompt}${PROMPT_JOINER}`)
-  )
+/** Remove one occurrence of `prompt` from `text` on a prompt boundary, or return null if absent. */
+function consumePart(prompt: string, text: string): string | null {
+  if (!text) return null
+  if (text === prompt) return ''
+  const head = `${prompt}${PROMPT_JOINER}`
+  if (text.startsWith(head)) return text.slice(head.length)
+  const tail = `${PROMPT_JOINER}${prompt}`
+  if (text.endsWith(tail)) return text.slice(0, text.length - tail.length)
+  const middle = `${PROMPT_JOINER}${prompt}${PROMPT_JOINER}`
+  const index = text.indexOf(middle)
+  if (index !== -1) return `${text.slice(0, index)}${text.slice(index + PROMPT_JOINER.length + prompt.length)}`
+  return null
 }
 
-/** The outbox without the prompts the room has now shown in `texts`. */
+/** The outbox without the prompts the room has now shown in `texts` (matched FIFO, one occurrence each). */
 function settleOutbox(outbox: OutgoingPrompt[], texts: readonly string[]): OutgoingPrompt[] {
   if (outbox.length === 0 || texts.length === 0) return outbox
-  const left = outbox.filter((prompt) => !texts.some((text) => isPartOf(prompt.text, text)))
-  return left.length === outbox.length ? outbox : left
+  const remaining = outbox.slice()
+  let changed = false
+  for (const text of texts) {
+    let unmatched = text
+    for (let index = 0; index < remaining.length && unmatched !== ''; ) {
+      const next = consumePart(remaining[index]!.text, unmatched)
+      if (next !== null) {
+        remaining.splice(index, 1)
+        unmatched = next
+        changed = true
+      } else {
+        index++
+      }
+    }
+  }
+  return changed ? remaining : outbox
 }
 
 function lastUserMessage(entries: readonly Entry[]): string | null {

@@ -6,11 +6,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
 from storyline.agent import DEFAULT_MODEL_NAME, create_writer_agent
+from storyline.observability import configure_tracing
 from storyline.web.auth import Authenticator
 from storyline.web.errors import register_error_handlers
 from storyline.web.room_host import RoomHost
@@ -63,6 +65,8 @@ def create_app(
 
 def create_app_from_environment() -> FastAPI:
     """Build the app the way ``storyline serve`` runs it; uvicorn calls this as an app factory."""
+    load_dotenv()
+    configure_tracing()
     settings = WebSettings.from_environment()
     return create_app(
         authenticator=settings.authenticator(),

@@ -8,6 +8,10 @@ export function setTokenProvider(next: TokenProvider | null): void {
   provider = next
 }
 
+export function hasTokenProvider(): boolean {
+  return provider !== null
+}
+
 export async function authHeaders(): Promise<Record<string, string>> {
   if (provider === null) return {}
   const token = await provider()

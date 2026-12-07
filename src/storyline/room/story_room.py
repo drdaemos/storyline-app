@@ -9,7 +9,7 @@ calls operations and renders events, so two interfaces on the same room cannot d
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Self
 from uuid import uuid4
@@ -97,7 +97,11 @@ class _LiveReply:
 
     reply_id: str
     index: int
-    text: str = ""
+    chunks: list[str] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        return "".join(self.chunks)
 
 
 class StoryRoom:
@@ -110,12 +114,16 @@ class StoryRoom:
         spawn: TaskSpawner | None = None,
         entry_limit: int = RESTORED_ENTRY_LIMIT,
     ) -> None:
+        if entry_limit < 1:
+            raise ValueError("entry_limit must be at least 1.")
         self._session = session
         self._spawn = spawn or self._spawn_task
         self._entry_limit = entry_limit
         self._listeners: list[Listener] = []
         self._tasks: set[asyncio.Task[None]] = set()
+        self._state_lock = asyncio.Lock()
         self._busy = False
+        self._cancel_requested = False
         self._idle = asyncio.Event()
         self._idle.set()
         self._turn: WritingTurn | None = None
@@ -170,7 +178,10 @@ class StoryRoom:
 
     def snapshot(self) -> RoomSnapshot:
         """Return the room as it is now, including whatever the running turn has produced so far."""
-        entries = [*self._saved_entries, *self._live_entries]
+        live = list(self._live_entries)
+        if self._reply is not None and self._reply.index < len(live):
+            live[self._reply.index] = live[self._reply.index].model_copy(update={"text": self._reply.text})
+        entries = [*self._saved_entries, *live]
         shown = entries[-self._entry_limit :]
         archived = self._session.archived_history
         return RoomSnapshot(
@@ -193,10 +204,14 @@ class StoryRoom:
     def add_listener(self, listener: Listener) -> Callable[[], None]:
         """Call ``listener`` with every event from now on; the returned function stops it."""
         self._listeners.append(listener)
+        removed = False
 
         def remove() -> None:
-            if listener in self._listeners:
-                self._listeners.remove(listener)
+            nonlocal removed
+            if not removed:
+                removed = True
+                if listener in self._listeners:
+                    self._listeners.remove(listener)
 
         return remove
 
@@ -208,45 +223,64 @@ class StoryRoom:
 
     async def send_prompt(self, text: str) -> None:
         """Start a turn on ``text``; while the writer works, queue it for the writer's next step instead."""
-        if self._busy:
-            self._queue.append(_QueuedPrompt(text=text))
-            self._hand_over_queue()
-            await self._emit(QueueChanged(prompts=self._queued_texts()))
-            return
-        self._busy = True
-        self._idle.clear()
-        self._turn = self._session.turn(text)
-        await self._add_user_message(text)
-        self._spawn(self._run_turns())
+        async with self._state_lock:
+            if self._busy:
+                self._queue.append(_QueuedPrompt(text=text))
+                self._hand_over_queue()
+                await self._emit(QueueChanged(prompts=self._queued_texts()))
+                return
+            self._busy = True
+            self._cancel_requested = False
+            self._idle.clear()
+            turns_coro: Coroutine[None, None, None] | None = None
+            try:
+                self._turn = self._session.turn(text)
+                await self._add_user_message(text)
+                turns_coro = self._run_turns()
+                self._spawn(turns_coro)
+                turns_coro = None
+            except BaseException:
+                if turns_coro is not None:
+                    turns_coro.close()
+                self._end_turn()
+                self._cancel_requested = False
+                self._busy = False
+                self._idle.set()
+                raise
 
     def interrupt(self) -> None:
         """Stop the running turn; what the writer completed so far is kept."""
+        if self._busy:
+            self._cancel_requested = True
         if self._turn is not None:
             self._turn.cancel()
 
     async def set_model(self, model_name: str) -> None:
         """Use a model from the next turn on and remember it in the story."""
-        await self._session.set_model(model_name)
-        await self._emit(ModelChanged(model_name=model_name))
+        async with self._state_lock:
+            await self._session.set_model(model_name)
+            await self._emit(ModelChanged(model_name=model_name))
 
     async def undo_last_turn(self) -> bool:
         """Remove the last turn and hand its prompt back as a draft; False when there is nothing to undo.
 
         Only the conversation changes: whatever the writer wrote to the story's files in that turn stays.
         """
-        self._require_idle()
-        prompt = await self._session.undo_last_turn()
-        if prompt is None:
-            return False
-        await self._replace_conversation()
-        await self._emit(DraftRestored(text=prompt))
-        return True
+        async with self._state_lock:
+            self._require_idle()
+            prompt = await self._session.undo_last_turn()
+            if prompt is None:
+                return False
+            await self._replace_conversation()
+            await self._emit(DraftRestored(text=prompt))
+            return True
 
     async def clear_conversation(self) -> None:
         """Start a new conversation; the story's script and lore are unchanged."""
-        self._require_idle()
-        await self._session.clear()
-        await self._replace_conversation()
+        async with self._state_lock:
+            self._require_idle()
+            await self._session.clear()
+            await self._replace_conversation()
 
     async def react(self, reaction: ReactionKind) -> None:
         """Record how the writer's latest turn landed with the user; the writer sees it in the snapshot of its next turn."""
@@ -274,27 +308,46 @@ class StoryRoom:
 
     async def _run_turns(self) -> None:
         """Run the prepared turn and the follow-up turns its unread prompts call for, then go idle."""
+        turn_finished_emitted = False
         try:
             while self._turn is not None:
                 turn = self._turn
+                turn_finished_emitted = False
                 await self._run_turn(turn)
+                turn_finished_emitted = True
                 outcome = turn.outcome or TurnOutcome.FAILED
                 self._end_turn()
                 await self._refresh_agenda()
                 await self._refresh_clocks()
-                await self._settle_queue(outcome)
+                effective_outcome = TurnOutcome.INTERRUPTED if self._cancel_requested else outcome
+                await self._settle_queue(effective_outcome)
                 if self._turn is None:
-                    # Announcing idle can take a while; prompts sent meanwhile are queued, so look once more before stopping.
+                    # Announcing idle can take a while; prompts sent after idle belong to a new turn.
                     await self._set_activity("idle")
-                    await self._settle_queue(outcome)
+                    self._cancel_requested = False
+                    if self._queue:
+                        await self._settle_queue(TurnOutcome.COMPLETED)
         except asyncio.CancelledError:
             # The interface running this task is shutting down: leave the room consistent without telling anyone.
             self._end_turn()
             self._queue.clear()
             self._activity, self._tool_name = "idle", None
             raise
+        except Exception as error:
+            logger.exception("Story room turn loop failed unexpectedly")
+            await self._finish_reply()
+            await self._finish_pending_tool_calls()
+            if not turn_finished_emitted:
+                await self._emit(TurnFinished(outcome=TurnOutcome.FAILED.value, error=str(error)))
+            self._end_turn()
+            await self._settle_queue(TurnOutcome.FAILED)
+            await self._set_activity("idle")
         finally:
             self._turn = None
+            self._reply = None
+            self._live_entries = []
+            self._tool_entries = {}
+            self._cancel_requested = False
             self._busy = False
             self._idle.set()
 
@@ -304,6 +357,7 @@ class StoryRoom:
         async for event in turn.events():
             await self._handle(event)
         await self._finish_reply()
+        await self._finish_pending_tool_calls()
         outcome = turn.outcome or TurnOutcome.FAILED
         await self._emit(TurnFinished(outcome=outcome.value, error=str(turn.error) if turn.error is not None else None))
 
@@ -322,6 +376,7 @@ class StoryRoom:
             self._queue.clear()
             follow_up = outcome is TurnOutcome.COMPLETED
             if follow_up:
+                self._cancel_requested = False
                 self._turn = self._session.turn(unread)
             await self._emit(QueueChanged(prompts=()))
             if follow_up:
@@ -349,7 +404,6 @@ class StoryRoom:
             self._live_entries.append(entry)
             await self._emit(ToolCallStarted(tool_call_id=entry.tool_call_id, tool_name=entry.tool_name, arguments=entry.arguments, sealed=entry.sealed))
         elif isinstance(event, FunctionToolResultEvent):
-            await self._set_activity("thinking")
             result, outcome = tool_result_summary(event.part)
             index = self._tool_entries.get(event.part.tool_call_id)
             sealed = False
@@ -357,6 +411,11 @@ class StoryRoom:
                 started = self._live_entries[index]
                 sealed = isinstance(started, ToolCallEntry) and started.sealed
                 self._live_entries[index] = started.model_copy(update={"result": result, "outcome": outcome})
+            pending = self._pending_tool_entry()
+            if pending is not None:
+                await self._set_activity("using_tool", pending.tool_name)
+            else:
+                await self._set_activity("thinking")
             await self._emit(ToolCallFinished(tool_call_id=event.part.tool_call_id, result=result, outcome=outcome, sealed=sealed))
             await self._after_tool(event.part.tool_name, outcome)
         elif isinstance(event, PromptDelivered):
@@ -379,16 +438,27 @@ class StoryRoom:
             self._live_entries.append(MessageEntry(role="writer", text="", reply_id=self._reply.reply_id))
             await self._emit(ReplyStarted(reply_id=self._reply.reply_id))
         if text:
-            reply = self._reply
-            reply.text += text
-            self._live_entries[reply.index] = self._live_entries[reply.index].model_copy(update={"text": reply.text})
-            await self._emit(ReplyDelta(reply_id=reply.reply_id, text=text))
+            self._reply.chunks.append(text)
+            await self._emit(ReplyDelta(reply_id=self._reply.reply_id, text=text))
 
     async def _finish_reply(self) -> None:
         reply, self._reply = self._reply, None
         if reply is not None:
-            self._live_entries[reply.index] = self._live_entries[reply.index].model_copy(update={"reply_id": None})
+            self._live_entries[reply.index] = self._live_entries[reply.index].model_copy(update={"text": reply.text, "reply_id": None})
             await self._emit(ReplyFinished(reply_id=reply.reply_id))
+
+    async def _finish_pending_tool_calls(self) -> None:
+        """Close any tool calls that started before an interruption or failure so live UIs do not leave them spinning."""
+        for index, entry in enumerate(self._live_entries):
+            if isinstance(entry, ToolCallEntry) and entry.outcome == "working":
+                self._live_entries[index] = entry.model_copy(update={"result": "", "outcome": "interrupted"})
+                await self._emit(ToolCallFinished(tool_call_id=entry.tool_call_id, result="", outcome="interrupted", sealed=entry.sealed))
+
+    def _pending_tool_entry(self) -> ToolCallEntry | None:
+        for entry in reversed(self._live_entries):
+            if isinstance(entry, ToolCallEntry) and entry.outcome == "working":
+                return entry
+        return None
 
     async def _add_user_message(self, text: str) -> None:
         self._live_entries.append(MessageEntry(role="user", text=text))
@@ -479,4 +549,9 @@ class StoryRoom:
     def _spawn_task(self, turns: Coroutine[None, None, None]) -> None:
         task = asyncio.get_running_loop().create_task(turns)
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(self._finish_task)
+
+    def _finish_task(self, task: asyncio.Task[None]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            logger.error("Unhandled exception in story room task", exc_info=error)

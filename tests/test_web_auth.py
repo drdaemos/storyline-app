@@ -51,6 +51,12 @@ async def test_a_valid_session_token_identifies_the_user_by_its_subject() -> Non
 
 
 @pytest.mark.asyncio
+async def test_bearer_header_lookup_is_case_insensitive_on_plain_dicts() -> None:
+    assert await _clerk().authenticate({"Authorization": f"Bearer {_token(sub='user_2abc')}"}) == "user_2abc"
+    assert await _clerk().authenticate({"AUTHORIZATION": f"Bearer {_token(sub='user_2abc')}"}) == "user_2abc"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "headers",
     [

@@ -15,6 +15,9 @@ class RecentKeys[K: Hashable]:
         self._capacity = capacity
         self._keys: OrderedDict[K, None] = OrderedDict()
 
+    def __contains__(self, key: K) -> bool:
+        return key in self._keys
+
     def claim(self, key: K) -> bool:
         """Remember ``key``; False when it was already remembered."""
         if key in self._keys:

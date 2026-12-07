@@ -82,7 +82,7 @@ watchEffect(() => {
         <ConversationPane :room="room" :story="name" />
       </div>
       <div class="room__pane room__pane--book">
-        <BookPane :files="files" :activity="state.activity" />
+        <BookPane :files="files" :working="working" />
       </div>
     </template>
   </main>
