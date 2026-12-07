@@ -68,7 +68,14 @@ class EvalService:
         self._scenarios_dir = scenarios_dir
         self._seeds_dir = seeds_dir
 
-    async def run(self, request: RunRequest, *, writer_model: Model | str, judge_model: Model | str | None) -> Path:
+    async def run(
+        self,
+        request: RunRequest,
+        *,
+        writer_model: Model | str,
+        judge_model: Model | str | None,
+        user_model: Model | str | None = None,
+    ) -> Path:
         """Play every requested scenario, check and judge the results, and return the summary file."""
         if request.repeat < 1:
             raise EvalError("repeat must be at least 1.")
@@ -89,7 +96,12 @@ class EvalService:
         (request.out_dir / RUN_INFO_FILENAME).write_text(info.model_dump_json(indent=2), encoding="utf-8")
         (request.out_dir / INSTRUCTIONS_FILENAME).write_text(request.instructions, encoding="utf-8")
 
-        runner = ScenarioRunner(create_writer_agent(model=writer_model, instructions=request.instructions), model=writer_model, seeds_dir=self._seeds_dir)
+        runner = ScenarioRunner(
+            create_writer_agent(model=writer_model, instructions=request.instructions),
+            model=writer_model,
+            seeds_dir=self._seeds_dir,
+            user_model=user_model,
+        )
         played: Counter[str] = Counter()
 
         async def play(scenario: Scenario) -> ScenarioRun:

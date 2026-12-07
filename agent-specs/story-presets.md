@@ -176,15 +176,17 @@ Notes only the agent reads by default: cast sheets, the plans behind clocks, the
 
 ### persona
 
-Text only: the persona section of the prompt and the persona autonomy kind. The persona's sheet is ordinary visible
-lore (`persona.md`): it is the user's character.
+The persona section of the prompt, the persona autonomy kind, and snapshot injection of `persona.md` (body capped at
+2500 characters) so the persona's sheet is always in view. The persona's sheet is ordinary visible lore (`persona.md`):
+it is the user's character.
 
 ### cast
 
 Text only: the cast section of the prompt and the `cast-sheet` skill. A cast sheet (`sealed/<name>.md`) holds what
-the character wants, what justifies it to them, what they know about the persona, what they would and would not do,
-their current move and their relationship to the persona. Sheets are written before a character matters and updated
-as they act, so the narrator commits to an agenda before a scene rather than inventing it under the persona's charm.
+the character wants, what justifies it to them, what they know (and do not know) about the persona and others, what
+they would and would not do, their current move and their relationship arc toward the persona. Sheets are written before
+a character matters and updated as they act, so the narrator commits to an agenda before a scene rather than inventing it
+under the persona's charm.
 
 ### clocks
 
@@ -217,9 +219,10 @@ A roll with odds set before it.
 ### reader
 
 A cold read of a pitch or an opening (added 2026-12-07, in every bundled preset). `request_reading(text)` runs a
-separate agent that sees only what the user has said and the text, and returns what pulled, what dragged, what was
-generic, the question it wants answered and a verdict (hooked, mild, flat). The writer reworks once on mild or flat.
-It shares the reviewer's model setting. See `writer-collaboration.md`.
+separate agent that sees what the user has said, `taste.md` when present, and the text, and returns what pulled, what
+dragged, what was generic, the question it wants answered and a verdict (hooked, mild, flat). The writer reworks once
+on mild or flat. It shares the reviewer's model setting, runs with low reasoning effort and one minimal-effort cutoff
+retry. See `writer-collaboration.md`.
 
 ### review
 
@@ -230,10 +233,11 @@ A second look at the narrator's plan before a close beat is written.
 - The plan is structured: the persona's input as given, who acts and what each intends and why (with the file that
   says so), the rolls it relies on, what changes in state, and where it intends to hand back.
 - The tool runs a reviewer agent on a separate model (`STORYLINE_REVIEW_MODEL`), ideally another family than the
-  writer and one that reads dark material without flagging it. The reviewer sees the story package (snapshot,
-  sealed files, clocks, recent rolls, read tools for more) and the user's latest message, which it reads from the run's
-  messages. It does not see the rest of the conversation: whatever matters has to be in the files, which is the rule
-  already.
+  writer and one that reads dark material without flagging it. The reviewer sees a lean canon-only story snapshot
+  (script ending, lore index, plan/style/collaboration, `persona.md`, clocks, recent rolls — omitting taste, reactions,
+  agenda and available mechanics), up to 4 pre-loaded `sealed/` cast sheets matching the characters in `plan.actions`,
+  read-only tools for more, and the user's latest message. It does not see the rest of the conversation: whatever
+  matters has to be in the files, which is the rule already.
 - It also flags a static beat: nothing changes, or the hand back leaves the persona nothing they care about.
 - It checks in both directions, from the preset's `review.md`: does each character act as their sheet, clock and
   knowledge say; does anyone give ground without cost or cause; does the narration judge; and, the other way, does

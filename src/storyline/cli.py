@@ -74,6 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--instructions", metavar="PATH", type=Path, help="Writer prompt file to try (default: the built-in prompt).")
     run_parser.add_argument("--repeat", type=int, default=1, help="Times to play each scenario (default: %(default)s).")
     _add_judge_options(run_parser)
+    run_parser.add_argument("--user-model", metavar="MODEL", help="Model for simulated-user scenarios (default: the writer model).")
     run_parser.add_argument("--out", metavar="DIR", type=Path, help=f"Output directory (default: a new directory in {EVAL_RUNS_DIR}).")
     run_parser.add_argument("--evals-dir", metavar="DIR", type=Path, default=EVALS_DIR, help="Directory with scenarios/ and seeds/ (default: %(default)s).")
 
@@ -130,6 +131,8 @@ async def _run_eval_command(options: argparse.Namespace) -> str:
     validate_model_name(options.model)
     if not options.no_judge:
         validate_model_name(options.judge_model)
+    if options.user_model:
+        validate_model_name(options.user_model)
     instructions = options.instructions.read_text(encoding="utf-8") if options.instructions else WRITER_INSTRUCTIONS
     timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     request = RunRequest(
@@ -142,7 +145,8 @@ async def _run_eval_command(options: argparse.Namespace) -> str:
     )
     service = EvalService(scenarios_dir=options.evals_dir / "scenarios", seeds_dir=options.evals_dir / "seeds")
     judge_model = None if options.no_judge else resolve_model(options.judge_model)
-    summary = await service.run(request, writer_model=resolve_model(options.model), judge_model=judge_model)
+    run_kwargs = {"user_model": resolve_model(options.user_model)} if options.user_model else {}
+    summary = await service.run(request, writer_model=resolve_model(options.model), judge_model=judge_model, **run_kwargs)
     return summary.read_text(encoding="utf-8")
 
 

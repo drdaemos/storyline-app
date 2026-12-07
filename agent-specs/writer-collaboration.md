@@ -115,14 +115,19 @@ Co-writing starting levels:
 - **Clocks as promises** (`clocks` mechanic, both presets): setups get a clock when planted and relationships set to
   turn get one too, so payoffs are tracked; the snapshot flags clocks that have stalled.
 - **Cold reader** (`reader` mechanic, every bundled preset): `request_reading(text)` runs a separate agent that knows
-  only what the user has said and returns what pulled, what dragged, what was generic, the open question and a verdict
-  (hooked, mild, flat). Used on pitches, rebuilt setups and opening scenes; one rework at most.
+  what the user has said plus `taste.md` (when present) and returns what pulled, what dragged, what was generic, the
+  open question and a verdict (hooked, mild, flat). Used on pitches, rebuilt setups and opening scenes; one rework at
+  most.
+- **Runtime prose advisories** (`agent/prose_advisory.py`): high-threshold, non-blocking warnings appended to
+  `append_to_script` / `edit_script` results on substantial prose (`>= 150` words) when repeated 5-grams, heavy
+  `"not X, but Y"` antithesis, or clustered stock vocabulary appear.
 - **Roleplay reviewer**: keeps its consistency checklist and adds two items: a static beat (nothing changes, nothing the
   persona cares about at the hand back) and a repeated beat (the same threat, reassurance or argument as a recent
   scene).
 - **Evals**: judge criteria author_led, engages and rebuilds_when_disengaged (roleplay: engages, sets_up_with_a_pitch,
-  rebuilds_when_disengaged); a deterministic no-menu habit check; the `roleplay-disengaged` scenario replays the
-  complaint that led to this revision.
+  rebuilds_when_disengaged); a deterministic no-menu habit check; scripted single-moment scenarios plus long-horizon
+  10-turn simulated-user scenarios (`long-continuity`, `roleplay-long-campaign`) that test continuity across epoch
+  compaction and adversarial play.
 
 ## Files
 
@@ -130,15 +135,16 @@ Co-writing starting levels:
 |---|---|
 | `script.md` | The story text and nothing else. |
 | Lore files (`*.md` with a summary/keywords header) | Settled canon: characters, places, world rules, research notes. Proposals stay out of lore until the user accepts them. |
-| `plan.md` | The story's direction: the user's request in their own words, intentions, and the arc and next scenes once agreed. |
-| `style.md` | Lasting preferences about the prose, from the user's feedback. |
+| `plan.md` | The story's direction: the user's request in their own words, intentions, the arc and next scenes once agreed, plus a compact current-state continuity note. |
+| `style.md` | Lasting preferences about the prose, from the user's feedback, plus up to three short praised/liked excerpts as voice anchors. |
 | `collaboration.md` | The working agreement, the trust table (kind, level, why) and what the agent has learned about working with this user on this story. Readable and editable by the user. |
 | `taste.md` | At the workspace root, shared by all the user's stories: lessons about their taste that hold beyond one story. Written with `write_taste`, capped at 3000 characters. |
 | `reactions.json` | The user's liked/flat reactions to the writer's turns, newest first, the latest 20. |
 | `agenda.json` | The agenda: ordered items with a status and, once settled, the outcome. |
 
-`plan.md`, `style.md`, `collaboration.md`, `taste.md`, the latest reactions and the agenda travel in every turn's story
-snapshot.
+`plan.md`, `style.md`, `collaboration.md`, `taste.md`, keyword-matched `Relevant lore` hints, the latest reactions and
+the agenda travel in every turn's story snapshot. Older conversation turns are compacted in epochs in the model
+projection so important state must live in these files rather than only in chat history.
 
 ## Agenda
 
@@ -189,9 +195,9 @@ follows from their sheets, clocks and rolls, not from putting options to the use
 
 ## Testing
 
-The user tests the collaboration by hand. Scripted evals keep the prose diagnostics and the checks for single moments
-that still fit, such as "the first reply writes no prose". Scenarios that encoded the old behaviour, such as a bare
-"Write me a story" producing prose in turn 1, are changed. Simulated users were considered and rejected.
+The user tests the collaboration feel by hand. Scripted evals keep the prose diagnostics and the checks for single
+moments that fit, while adaptive simulated-user scenarios (`simulator` config in YAML) exercise long-horizon
+continuity, epoch compaction, clock payoffs, and adversarial roleplay across 10-turn sessions.
 
 ## Open
 

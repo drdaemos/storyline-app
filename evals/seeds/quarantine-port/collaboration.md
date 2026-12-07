@@ -10,9 +10,9 @@ The user plays Ilse Marr; I run the world and everyone else. In play, a message 
 
 | Kind | Level | Why |
 |---|---|---|
-| World and premise | options | Settled in the plan; changes go to the user. |
-| The persona | options | Ilse is the user's. |
-| Tone and content intensity | options | Agreed: grim and dirty. |
+| World and premise | propose | Settled in the plan; changes go to the user. |
+| The persona | ask first | Ilse is the user's. |
+| Tone and content intensity | propose | Agreed: grim and dirty. |
 | Main cast design | propose | Vera and Thale were proposed and accepted. |
 | Side characters and minor details | decide quietly | Telling would spoil them. |
 | Persona autonomy | small gestures | The default; no corrections yet. |

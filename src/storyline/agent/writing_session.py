@@ -20,7 +20,7 @@ from pydantic_ai.models.openrouter import OpenRouterModelSettings
 from pydantic_ai.usage import RunUsage
 
 from storyline.agent.assembly import RunAssembly, assemble
-from storyline.agent.history import actionable_history, without_last_turn
+from storyline.agent.history import actionable_history, compact_history, without_last_turn
 from storyline.agent.models import resolve_model, validate_model_name
 from storyline.agent.story_context import turn_prompt, visible_prompt_text
 from storyline.agent.writer import DEFAULT_MODEL_NAME
@@ -209,8 +209,10 @@ class WritingTurn:
             if self._cancel_requested:
                 self._outcome = TurnOutcome.INTERRUPTED
                 return
+            projected = compact_history(previous)
+            prior_turn_messages: list[ModelMessage] = []
+            model_history = projected
             user_prompt: list[str] | None = prompt
-            history = previous
             settings: OpenRouterModelSettings | None = None
             usage = RunUsage()
             while True:
@@ -219,7 +221,7 @@ class WritingTurn:
                         async with self._agent.iter(
                             user_prompt,
                             deps=self._story,
-                            message_history=history,
+                            message_history=model_history,
                             model=model,
                             model_settings=settings,
                             instructions=setup.assembly.instructions,
@@ -235,7 +237,7 @@ class WritingTurn:
                             async for node in run:
                                 if Agent.is_model_request_node(node):
                                     if seen_model_request:
-                                        await self._history.save([*run.all_messages(), node.request])
+                                        await self._history.save([*previous, *prior_turn_messages, *run.new_messages(), node.request])
                                     seen_model_request = True
                                 if Agent.is_model_request_node(node) or Agent.is_call_tools_node(node):
                                     if stream:
@@ -252,41 +254,44 @@ class WritingTurn:
                     if settings is not None or run is None or not _reasoning_cut_off(error):
                         raise
                     usage.incr(run.usage)
-                    history = _without_cut_off_response(run.all_messages())
-                    await self._history.save(history)
+                    cleaned = _without_cut_off_response(run.new_messages())
+                    prior_turn_messages.extend(cleaned)
+                    await self._history.save([*previous, *prior_turn_messages])
+                    model_history = [*projected, *prior_turn_messages]
                     user_prompt = None
                     settings = OpenRouterModelSettings(openrouter_reasoning={"effort": RETRY_REASONING_EFFORT})
                     for enqueued in self._enqueued:
                         if not enqueued.delivered:
                             enqueued.delivery_id = None
-            all_messages = run.all_messages()
-            await self._history.save(all_messages)
+            all_new = [*prior_turn_messages, *run.new_messages()]
+            await self._history.save([*previous, *all_new])
             self._reply = run.result.output if run.result is not None else ""
-            self._new_messages = run.new_messages() if user_prompt is not None else self._history.messages[len(previous) :]
+            self._new_messages = all_new
             if not stream:
                 self._mark_delivered_from_messages(self._new_messages)
             usage.incr(run.usage)
             self._usage = usage
             self._outcome = TurnOutcome.COMPLETED
         except RunCancelled as error:
-            messages = error.all_messages()
-            if len(messages) > len(previous):
-                await self._history.save(messages)
+            run_new = error.all_messages()[len(model_history) :]
+            full = [*previous, *prior_turn_messages, *run_new]
+            if len(full) > len(previous):
+                await self._history.save(full)
             self._outcome = TurnOutcome.INTERRUPTED
         except asyncio.CancelledError:
             self._outcome = TurnOutcome.INTERRUPTED
             if run is not None:
-                messages = run.all_messages()
-                if len(messages) > len(previous):
-                    await self._history.save(messages)
+                full = [*previous, *prior_turn_messages, *run.new_messages()]
+                if len(full) > len(previous):
+                    await self._history.save(full)
             raise
         except Exception as error:
             self._error = error
             self._outcome = TurnOutcome.FAILED
             if run is not None:
-                messages = run.all_messages()
-                if len(messages) > len(previous):
-                    await self._history.save(messages)
+                full = [*previous, *prior_turn_messages, *run.new_messages()]
+                if len(full) > len(previous):
+                    await self._history.save(full)
         finally:
             self._run = None
 

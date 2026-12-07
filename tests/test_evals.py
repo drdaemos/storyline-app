@@ -700,3 +700,98 @@ async def test_eval_compare_skips_cases_without_new_prose(tmp_path) -> None:
     text = output.read_text(encoding="utf-8")
     assert "write-1" in text
     assert "Skipped" in text and "chat-1" in text
+
+
+@pytest.mark.asyncio
+async def test_simulated_scenario_runs_with_taste_reactions_and_evaluators(tmp_path) -> None:
+    scenarios_dir = tmp_path / "scenarios"
+    seeds_dir = tmp_path / "seeds"
+    scenarios_dir.mkdir()
+    seeds_dir.mkdir()
+    (scenarios_dir / "sim.yaml").write_text(
+        "description: Adaptive test.\n"
+        "taste: |\n  Prefers plain grounded prose.\n"
+        "simulator:\n"
+        "  role: A concise reader.\n"
+        "  goal: Push the plot forward.\n"
+        "  turns: 3\n"
+        "  opening_prompt: Pitch a railyard heist.\n"
+        "  reactions:\n"
+        "    1: liked\n"
+        "    2: flat\n",
+        encoding="utf-8",
+    )
+    [scenario] = load_scenarios(scenarios_dir, seeds_dir, ["sim"])
+
+    user_prompts_seen: list[str] = []
+
+    def sim_user(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        user_prompts_seen.append(str(messages[-1].parts[-1].content))
+        return ModelResponse(parts=[TextPart(content=f"Simulated reply {len(user_prompts_seen)}.")])
+
+    writer_seen: list[str] = []
+
+    def writer(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        writer_seen.append(str(messages[-1].parts[-1].content))
+        if not any(isinstance(part, ToolReturnPart) for part in messages[-1].parts):
+            return ModelResponse(parts=[ToolCallPart(tool_name="append_to_script", args={"text": f"Scene {len(writer_seen)}."}, tool_call_id="w1")])
+        return ModelResponse(parts=[TextPart(content="Added the scene.")])
+
+    story_dir = tmp_path / "out" / "sim-1"
+    turns = await ScenarioRunner(create_writer_agent(), model=FunctionModel(writer), seeds_dir=seeds_dir, user_model=FunctionModel(sim_user)).run(scenario, story_dir)
+
+    assert [turn.prompt for turn in turns] == ["Pitch a railyard heist.", "Simulated reply 1.", "Simulated reply 2."]
+    assert [turn.reaction for turn in turns] == ["liked", "flat", None]
+    # Taste profile was seeded and visible to the writer on turn 1.
+    assert "Prefers plain grounded prose." in writer_seen[0]
+    # Reactions were persisted to the story and visible in subsequent turns.
+    reactions = await FileStory(story_dir).read_reactions()
+    assert [r.reaction for r in reactions] == ["flat", "liked"]
+    # Mechanical checks handle simulated runs cleanly.
+    run = ScenarioRun(case_name="sim-1", scenario=scenario, model_name="w", prompt_version="v1", turns=turns)
+    assert checks.writes_when_expected(run).passed
+    assert checks.updates_expected_lore(run).passed
+    # CraftJudge works on simulated runs where scenario.turns is empty.
+    compared = await CraftJudge(_craft_model(prefers=None)).compare(run, run)
+    assert compared.dimensions["overall"].outcome == "split"
+
+
+def test_simulator_scenario_validation_and_repository_long_horizon_scenarios(tmp_path) -> None:
+    scenarios_dir = tmp_path / "scenarios"
+    seeds_dir = tmp_path / "seeds"
+    scenarios_dir.mkdir()
+    seeds_dir.mkdir()
+    (scenarios_dir / "neither.yaml").write_text("description: Bad.\n", encoding="utf-8")
+    (scenarios_dir / "both.yaml").write_text(
+        "description: Bad.\nturns:\n  - prompt: Hi.\nsimulator:\n  role: R\n  goal: G\n  turns: 2\n  opening_prompt: Hi.\n",
+        encoding="utf-8",
+    )
+    (scenarios_dir / "bad_react.yaml").write_text(
+        "description: Bad.\nsimulator:\n  role: R\n  goal: G\n  turns: 2\n  opening_prompt: Hi.\n  reactions:\n    3: flat\n",
+        encoding="utf-8",
+    )
+
+    for bad in ("neither", "both", "bad_react"):
+        with pytest.raises(ScenarioError):
+            load_scenarios(scenarios_dir, seeds_dir, [bad])
+
+    repo_scenarios = {s.name: s for s in load_scenarios(REPO_EVALS / "scenarios", REPO_EVALS / "seeds")}
+    assert "long-continuity" in repo_scenarios and repo_scenarios["long-continuity"].simulator is not None
+    assert "roleplay-long-campaign" in repo_scenarios and repo_scenarios["roleplay-long-campaign"].simulator is not None
+
+
+def test_transcript_shows_review_reading_verdicts_and_reactions_while_hiding_clock_args() -> None:
+    calls = (
+        ToolCallRecord(name="request_review", arguments='{"plan": {}}', result="Pass."),
+        ToolCallRecord(name="request_reading", arguments='{"text": "Pitch"}', result="Verdict: hooked. Pull: strong."),
+        ToolCallRecord(name="tick_clock", arguments='{"clock_id": "hidden"}', result="Secret clock ticked."),
+    )
+    run = _run(_turn(tool_calls=calls, reaction="flat"))
+
+    transcript = session_transcript(run)
+
+    assert "- request_review -> Pass." in transcript
+    assert "- request_reading -> Verdict: hooked. Pull: strong." in transcript
+    assert "- tick_clock\n" in transcript and "hidden" not in transcript and "Secret clock" not in transcript
+    assert "<reaction>flat</reaction>" in transcript
+    assert checks.tool_call_count(run, checks.READING_TOOL).value == 1

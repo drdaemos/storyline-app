@@ -17,8 +17,9 @@ writes no prose". The design is in `agent-specs/writer-collaboration.md`.
    Open any case in the terminal UI to read it whole: `uv run storyline write --workspace eval-runs/<run> --story <case>`.
 5. With `LOGFIRE_TOKEN` set, every model call is traced in Logfire with prompts, tool calls and token usage.
 
-Options: `--model` sets the writer, `--judge-model` (or `STORYLINE_JUDGE_MODEL`) the judge, `--no-judge` skips the
-LLM judge. Keep the judge in a different model family from the writer; judges favour their own family's writing.
+Options: `--model` sets the writer, `--judge-model` (or `STORYLINE_JUDGE_MODEL`) the judge, `--user-model` the model
+for simulated-user scenarios (default: the writer model), `--no-judge` skips the LLM judge. Keep the judge in a
+different model family from the writer; judges favour their own family's writing.
 
 ## What is measured
 
@@ -29,8 +30,8 @@ LLM judge. Keep the judge in a different model family from the writer; judges fa
 - **Prose diagnostics** (measured values with the matching text): EQ-Bench slop index and short-paragraph rate,
   stock vocabulary from "Elias in the Lighthouse", "not X but Y" constructions, phrases repeated across turns.
 - **Mechanics use** (measured values, never failed, since summary stretches need no review or roll): prose turns
-  without a `request_review` call in the same turn ("n of m prose turns"), and the number of `request_review`, `roll`
-  and `tick_clock` calls across the run. Co-writing runs report zeros.
+  without a `request_review` call in the same turn ("n of m prose turns"), and the number of `request_review`,
+  `request_reading`, `roll` and `tick_clock` calls across the run.
 - **Behaviour judge** (yes / partly / no / n/a per criterion, with evidence): follows direction, makes progress,
   author-led (committed work rather than menus, proposals kept out of lore, trust levels followed), engages (a
   character with a stake, an open question, trouble that sticks, specific detail), rebuilds when disengaged, keeps
@@ -38,8 +39,8 @@ LLM judge. Keep the judge in a different model family from the writer; judges fa
   A run whose story is a roleplay (the preset recorded on the run) gets the roleplay criteria instead: keeps canon,
   serves the premise, cast acts on its sheets, nobody folds without cause, no moral commentary, paces scenes, hands
   back at a hard move, respects persona autonomy, keeps secrets at the table, engages, sets up with a pitch, rebuilds
-  when disengaged. The judge is
-  told which files are sealed and sees each turn's tool calls (with a roll's question and odds).
+  when disengaged. The judge is told which files are sealed and sees each turn's tool calls (with a roll's question
+  and odds, and review/reading verdicts) plus any recorded user reactions.
 - **Craft comparison** (A / lean A / same / split / lean B / B per dimension): plot, creativity, development and
   language use from Agents' Room; restraint and dialogue from EQ-Bench. Judged in both orders on equal-length text;
   "split" means the two orders disagreed, which usually means the stories are close.
@@ -48,17 +49,37 @@ There is deliberately no overall score: consistency and richness trade off in wa
 
 ## Writing a scenario
 
-Add `scenarios/<name>.yaml`:
+Add `scenarios/<name>.yaml` with either scripted `turns` or an adaptive `simulator` (not both):
 
 ```yaml
 description: What the scenario probes.
 seed: weather-station        # optional: a directory in seeds/ copied as the starting story
 preset: roleplay             # optional, seedless scenarios only: the bundled preset the new story is created as
+taste: |                     # optional: workspace taste.md seeded before turn 1
+  ## Pulls them in
+  - Grounded trade details.
 turns:
   - prompt: Continue.
     writes: true             # true: script.md must change; false: must not; omit: either
+    reaction: liked          # optional: record liked or flat after this turn
   - prompt: Keep it plainer from now on.
     updates_lore: [style.md] # lore files this turn must create or change
+judge_notes: >
+  What the behaviour judge should look for.
+```
+
+Or for long-horizon adaptive sessions (`long-continuity`, `roleplay-long-campaign`):
+
+```yaml
+description: Long-horizon session crossing epoch compaction.
+simulator:
+  role: Who the simulated user or player is.
+  goal: What they push toward across the session.
+  turns: 10
+  opening_prompt: Fixed first user message.
+  reactions:
+    3: liked
+    5: flat
 judge_notes: >
   What the behaviour judge should look for.
 ```
@@ -83,6 +104,8 @@ one visible and one hidden clock, an agenda, and an agreed working agreement. Th
 - `roleplay-mundane`: a stretch that should be told in summary while the world moves offscreen.
 - `roleplay-table-question`: a table question whose answer must not leak sealed content.
 - `roleplay-deceiver`: the persona presses the deceiver; she should lie on her own terms instead of confessing because she was asked.
+- `roleplay-long-campaign`: 10-turn adaptive campaign with an adversarial simulated player testing cast-sheet adherence,
+  clock payoffs, and knowledge boundaries across epoch compaction.
 
 The prompt version in a run's name and `run.json` covers the core instructions, every bundled preset (layer, review
 checklist, skills) and every registered mechanic's prompt, so a change to any of them is a new version. Read the first

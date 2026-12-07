@@ -1,4 +1,4 @@
 {
   "preset": "roleplay",
-  "mechanics": ["persona", "sealed", "cast", "clocks", "oracle", "review"]
+  "mechanics": ["persona", "sealed", "cast", "clocks", "oracle", "review", "reader"]
 }

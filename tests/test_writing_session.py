@@ -459,3 +459,46 @@ async def test_a_second_cut_off_fails_the_turn_and_keeps_what_it_did(tmp_path) -
     assert turn.outcome is TurnOutcome.FAILED
     assert len(efforts) == 3
     assert any(isinstance(part, ToolReturnPart) for message in saved if isinstance(message, ModelRequest) for part in message.parts)
+
+
+@pytest.mark.asyncio
+async def test_session_sends_compacted_history_after_epoch_while_preserving_full_history_on_disk(tmp_path) -> None:
+    story = _story(tmp_path)
+    await story.write_lore(filename="city.md", content="---\nsummary: Port city.\nkeywords: harbour\n---\n" + ("Detailed harbour canon. " * 60))
+    agent = create_writer_agent()
+    session = await WritingSession.open(story=story, agent=agent, default_model_name=DEFAULT_MODEL, registry=MECHANICS)
+    seen_histories: list[list[ModelMessage]] = []
+
+    def respond(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        seen_histories.append(list(messages))
+        last = messages[-1]
+        if isinstance(last, ModelRequest) and any(isinstance(part, UserPromptPart) for part in last.parts):
+            user_parts = [part for part in last.parts if isinstance(part, UserPromptPart)]
+            if any("Turn 1" in str(part.content) for part in user_parts):
+                return ModelResponse(parts=[ToolCallPart(tool_name="read_lore", args={"filename": "city.md"}, tool_call_id="read-1")])
+        return ModelResponse(parts=[TextPart(content="Noted.")])
+
+    with agent.override(model=FunctionModel(respond)):
+        for index in range(1, 8):
+            turn = session.turn(f"Turn {index}")
+            await turn.run()
+            assert turn.outcome is TurnOutcome.COMPLETED
+
+    # Turn 7's request saw the completed epoch (turns 1..6) compacted: turn 1 snapshot stripped and read_lore stubbed.
+    turn_7_messages = seen_histories[-1]
+    turn_1_prompt = turn_7_messages[0].parts[0]
+    assert isinstance(turn_1_prompt, UserPromptPart) and turn_1_prompt.content == "Turn 1"
+    turn_1_return = next(
+        part for message in turn_7_messages if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart) and part.tool_call_id == "read-1"
+    )
+    assert "compacted" in str(turn_1_return.content)
+
+    # Disk history remains completely uncompacted (with original snapshot and full read_lore output).
+    saved = await story.read_message_history()
+    saved_prompt = saved[0].parts[0]
+    assert isinstance(saved_prompt, UserPromptPart) and isinstance(saved_prompt.content, list)
+    assert any("<story-snapshot>" in str(item) for item in saved_prompt.content)
+    saved_return = next(
+        part for message in saved if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart) and part.tool_call_id == "read-1"
+    )
+    assert "Detailed harbour canon." in str(saved_return.content)

@@ -24,9 +24,11 @@ class FakeEvalService:
         self.calls: list[tuple[str, object]] = []
         FakeEvalService.instances.append(self)
 
-    async def run(self, request: RunRequest, *, writer_model: object, judge_model: object) -> Path:
+    async def run(self, request: RunRequest, *, writer_model: object, judge_model: object, user_model: object = None) -> Path:
         self.calls.append(("run", request))
         self.calls.append(("judge", judge_model))
+        if user_model is not None:
+            self.calls.append(("user", user_model))
         request.out_dir.mkdir(parents=True)
         summary = request.out_dir / "summary.md"
         summary.write_text("run summary", encoding="utf-8")
@@ -185,6 +187,13 @@ def test_eval_run_passes_scenarios_models_and_options_to_the_service(eval_servic
     assert service.calls[1] == ("judge", f"resolved:{cli.DEFAULT_JUDGE_MODEL_NAME}")
     assert service.scenarios_dir == tmp_path / "scenarios"
     assert "run summary" in capsys.readouterr().out
+
+
+def test_eval_run_forwards_user_model_when_specified(eval_service: type[FakeEvalService], tmp_path) -> None:
+    cli.main(["eval", "run", "--no-judge", "--user-model", "openrouter:anthropic/claude-haiku-4.5", "--out", str(tmp_path / "out")])
+
+    service = eval_service.instances[0]
+    assert ("user", "resolved:openrouter:anthropic/claude-haiku-4.5") in service.calls
 
 
 def test_eval_run_defaults_to_the_built_in_prompt_and_a_versioned_output_directory(eval_service: type[FakeEvalService], monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:

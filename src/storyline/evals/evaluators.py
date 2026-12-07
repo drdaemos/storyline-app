@@ -43,6 +43,7 @@ class MechanicsUse(Evaluator[Scenario, ScenarioRun, None]):
         results = {
             "prose_turns_without_review": checks.prose_turns_without_review(run),
             "review_calls": checks.tool_call_count(run, checks.REVIEW_TOOL),
+            "reading_calls": checks.tool_call_count(run, checks.READING_TOOL),
             "roll_calls": checks.tool_call_count(run, checks.ROLL_TOOL),
             "clock_ticks": checks.tool_call_count(run, checks.CLOCK_TOOL),
         }

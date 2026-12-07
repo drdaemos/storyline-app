@@ -1,20 +1,34 @@
 """Playing a scenario against the writer agent and recording what each turn changed."""
 
 import shutil
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai import Agent
 from pydantic_ai.messages import BaseToolCallPart, ModelMessage, ModelRequest, ModelResponse, RetryPromptPart, ToolReturnPart
 from pydantic_ai.models import Model
+from pydantic_ai.models.openrouter import OpenRouterModelSettings
 
 from storyline.agent import WritingSession
-from storyline.evals.scenarios import Scenario
+from storyline.evals.scenarios import Scenario, SimulatorConfig
 from storyline.presets import BUNDLED_PRESETS, DEFAULT_PRESET_ID, setup_for
 from storyline.registry import MECHANICS
-from storyline.workspace import Story
+from storyline.workspace import Reaction, Story
+from storyline.workspace.contracts import ReactionKind
 from storyline.workspace.file_story import FileStory
 from storyline.workspace.text_edit import paragraphs
+
+SIMULATOR_MAX_OUTPUT_TOKENS = 500
+SIMULATOR_REASONING_EFFORT = "low"
+SIMULATOR_PROSE_CHARACTERS = 4000
+SIMULATOR_RECENT_TURNS = 4
+SIMULATOR_INSTRUCTIONS = """\
+You are playing the human user in an interactive fiction writing or roleplay session.
+Stay strictly in your assigned role and pursue your goal naturally as a real user or player would.
+Respond directly as the user: no meta-commentary about being a simulator, no instructions about
+evaluation criteria, and no formatting headers. Keep each message concise and natural (a few sentences at most)."""
 
 
 class ToolCallRecord(BaseModel):
@@ -42,6 +56,7 @@ class TurnRecord(BaseModel):
     input_tokens: int
     output_tokens: int
     requests: int
+    reaction: ReactionKind | None = None
 
     @property
     def new_prose(self) -> str:
@@ -90,13 +105,52 @@ class ScenarioRun(BaseModel):
         return self.turns[-1].lore_after
 
 
+class SimulatedUser:
+    """Generates the next user or player message in an adaptive long-horizon scenario."""
+
+    def __init__(self, model: Model | str) -> None:
+        self._agent = Agent(
+            model,
+            instructions=SIMULATOR_INSTRUCTIONS,
+            name="storyline_simulated_user",
+            model_settings=OpenRouterModelSettings(
+                max_tokens=SIMULATOR_MAX_OUTPUT_TOKENS,
+                openrouter_reasoning={"effort": SIMULATOR_REASONING_EFFORT},
+            ),
+        )
+
+    async def next_message(self, config: SimulatorConfig, *, turn_number: int, history: Sequence[TurnRecord]) -> str:
+        """Produce the next user prompt given the simulator brief and what has happened so far."""
+        latest = history[-1]
+        recent = history[-SIMULATOR_RECENT_TURNS:]
+        transcript = "\n\n".join(
+            f"Turn {len(history) - len(recent) + index + 1}:\nUser: {turn.prompt}\nWriter reply: {turn.reply}"
+            + (f"\nUser marked turn: {turn.reaction}" if turn.reaction else "")
+            for index, turn in enumerate(recent)
+        )
+        prose = latest.new_prose.strip()
+        if len(prose) > SIMULATOR_PROSE_CHARACTERS:
+            prose = f"…\n{prose[-SIMULATOR_PROSE_CHARACTERS:]}"
+        prompt = (
+            f"Role: {config.role.strip()}\n"
+            f"Goal: {config.goal.strip()}\n"
+            f"This is turn {turn_number} of {config.turns}.\n\n"
+            f"Recent exchange:\n{transcript}\n\n"
+            f"Latest new prose added to the story:\n{prose or '(no new prose added on the last turn)'}\n\n"
+            "Write your next message as the user."
+        )
+        result = await self._agent.run(prompt)
+        return result.output.strip() or "Continue."
+
+
 class ScenarioRunner:
     """Runs scenarios against one agent and model, each in its own story directory."""
 
-    def __init__(self, agent: Agent[Story, str], *, model: Model | str, seeds_dir: Path) -> None:
+    def __init__(self, agent: Agent[Story, str], *, model: Model | str, seeds_dir: Path, user_model: Model | str | None = None) -> None:
         self._agent = agent
         self._model = model
         self._seeds_dir = seeds_dir
+        self._user_model = user_model
 
     async def run(self, scenario: Scenario, story_dir: Path) -> tuple[TurnRecord, ...]:
         """Play every turn in a fresh copy of the scenario's seed story and return what each turn did."""
@@ -104,35 +158,49 @@ class ScenarioRunner:
             story_dir.mkdir(parents=True)
         else:
             shutil.copytree(self._seeds_dir / scenario.seed, story_dir)
-        story = FileStory(story_dir)
+        taste_path = story_dir.parent / f".{story_dir.name}-taste.md" if scenario.taste is not None else None
+        story = FileStory(story_dir, taste_path=taste_path)
+        if scenario.taste is not None:
+            await story.write_taste(content=scenario.taste)
         if scenario.seed is None and scenario.preset is not None:
             await story.write_setup(setup=setup_for(BUNDLED_PRESETS.get(scenario.preset), MECHANICS))
 
         session = await WritingSession.open(story=story, agent=self._agent, model=self._model, registry=MECHANICS)
+        if scenario.simulator is None:
+            return tuple([await _play_turn(session, story, turn.prompt, turn.reaction) for turn in scenario.turns])
+
+        simulator = SimulatedUser(self._user_model or self._model)
         turns: list[TurnRecord] = []
-        for turn in scenario.turns:
-            script_before, lore_before = await _story_files(story)
-            writing = session.turn(turn.prompt)
-            await writing.run()
-            if writing.error is not None:
-                raise writing.error
-            script_after, lore_after = await _story_files(story)
-            usage = writing.usage
-            turns.append(
-                TurnRecord(
-                    prompt=turn.prompt,
-                    reply=writing.reply,
-                    tool_calls=_tool_calls(writing.new_messages),
-                    script_before=script_before,
-                    script_after=script_after,
-                    lore_before=lore_before,
-                    lore_after=lore_after,
-                    input_tokens=usage.input_tokens,
-                    output_tokens=usage.output_tokens,
-                    requests=usage.requests,
-                )
-            )
+        for turn_number in range(1, scenario.simulator.turns + 1):
+            prompt = scenario.simulator.opening_prompt if turn_number == 1 else await simulator.next_message(scenario.simulator, turn_number=turn_number, history=turns)
+            turns.append(await _play_turn(session, story, prompt, scenario.simulator.reactions.get(turn_number)))
         return tuple(turns)
+
+
+async def _play_turn(session: WritingSession, story: Story, prompt: str, reaction: ReactionKind | None) -> TurnRecord:
+    """Run one turn against the session, optionally recording a user reaction afterward."""
+    script_before, lore_before = await _story_files(story)
+    writing = session.turn(prompt)
+    await writing.run()
+    if writing.error is not None:
+        raise writing.error
+    script_after, lore_after = await _story_files(story)
+    if reaction is not None:
+        await story.record_reaction(reaction=Reaction(reaction=reaction, at_paragraph=len(paragraphs(script_after)), at=datetime.now(UTC)))
+    usage = writing.usage
+    return TurnRecord(
+        prompt=prompt,
+        reply=writing.reply,
+        tool_calls=_tool_calls(writing.new_messages),
+        script_before=script_before,
+        script_after=script_after,
+        lore_before=lore_before,
+        lore_after=lore_after,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        requests=usage.requests,
+        reaction=reaction,
+    )
 
 
 async def story_preset(story_dir: Path) -> str:

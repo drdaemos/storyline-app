@@ -5,7 +5,9 @@
     "segments": 6,
     "filled": 3,
     "visible": true,
-    "when_full": "The watch impounds the Kittiwake on sight."
+    "when_full": "The watch impounds the Kittiwake on sight.",
+    "planted": "Captain Thale met Ilse on the north quay at a quarter past two with two men behind him.",
+    "moved_at": 6
   },
   {
     "id": "c2b0c0de",
@@ -13,6 +15,8 @@
     "segments": 8,
     "filled": 5,
     "visible": false,
-    "when_full": "The Brenner guild has Ilse's route, her landing nights and her name; they move to take her trade."
+    "when_full": "The Brenner guild has Ilse's route, her landing nights and her name; they move to take her trade.",
+    "planted": "Vera sold Ilse the quarter-past-two landing hour on the north quay.",
+    "moved_at": 6
   }
 ]

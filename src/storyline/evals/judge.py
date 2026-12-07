@@ -21,6 +21,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, PromptedOutput
 from pydantic_ai.models import Model
+from pydantic_ai.models.openrouter import OpenRouterModelSettings
 
 from storyline.evals.runner import ScenarioRun, ToolCallRecord
 from storyline.workspace.text_edit import paragraphs
@@ -28,6 +29,11 @@ from storyline.workspace.text_edit import paragraphs
 ROLEPLAY_PRESET_ID = "roleplay"
 SEALED_PREFIX = "sealed/"
 ROLL_TOOL = "roll"
+REVIEW_TOOL = "request_review"
+READING_TOOL = "request_reading"
+JUDGE_MAX_OUTPUT_TOKENS = 4_000
+JUDGE_REASONING_EFFORT = "low"
+JUDGE_TIMEOUT_SECONDS = 120.0
 PROSE_CHARACTERS_PER_TURN = 6000
 LORE_CHARACTERS_PER_FILE = 3000
 COMPARED_CHARACTERS = 12000
@@ -169,17 +175,26 @@ for sounding impressive; reward writing that a reader would find vivid, clear an
 compare first, then name the better story, or "same" only when you genuinely cannot separate them."""
 
 
+def _judge_settings() -> OpenRouterModelSettings:
+    return OpenRouterModelSettings(
+        max_tokens=JUDGE_MAX_OUTPUT_TOKENS,
+        openrouter_reasoning={"effort": JUDGE_REASONING_EFFORT},
+    )
+
+
 class BehaviourJudge:
     """Reviews one run against the behaviour criteria."""
 
-    def __init__(self, model: Model | str) -> None:
-        self._agent = Agent(model, output_type=PromptedOutput(BehaviourReview), instructions=BEHAVIOUR_INSTRUCTIONS, name="storyline_behaviour_judge")
-        self._roleplay_agent = Agent(model, output_type=PromptedOutput(RoleplayReview), instructions=ROLEPLAY_INSTRUCTIONS, name="storyline_roleplay_judge")
+    def __init__(self, model: Model | str, *, timeout: float = JUDGE_TIMEOUT_SECONDS) -> None:
+        settings = _judge_settings()
+        self._timeout = timeout
+        self._agent = Agent(model, output_type=PromptedOutput(BehaviourReview), instructions=BEHAVIOUR_INSTRUCTIONS, name="storyline_behaviour_judge", model_settings=settings)
+        self._roleplay_agent = Agent(model, output_type=PromptedOutput(RoleplayReview), instructions=ROLEPLAY_INSTRUCTIONS, name="storyline_roleplay_judge", model_settings=settings)
 
     async def review(self, run: ScenarioRun) -> BehaviourReview | RoleplayReview:
         """Judge a run against the roleplay criteria when it ran as a roleplay story, otherwise the co-writing ones."""
         agent = self._roleplay_agent if run.preset == ROLEPLAY_PRESET_ID else self._agent
-        result = await agent.run(session_transcript(run))
+        result = await asyncio.wait_for(agent.run(session_transcript(run)), timeout=self._timeout)
         return result.output
 
 
@@ -202,15 +217,16 @@ class PairwiseResult(BaseModel):
 class CraftJudge:
     """Compares the stories of two runs of the same scenario."""
 
-    def __init__(self, model: Model | str) -> None:
-        self._agent = Agent(model, output_type=PromptedOutput(CraftComparison), instructions=CRAFT_INSTRUCTIONS, name="storyline_craft_judge")
+    def __init__(self, model: Model | str, *, timeout: float = JUDGE_TIMEOUT_SECONDS) -> None:
+        self._timeout = timeout
+        self._agent = Agent(model, output_type=PromptedOutput(CraftComparison), instructions=CRAFT_INSTRUCTIONS, name="storyline_craft_judge", model_settings=_judge_settings())
 
     async def compare(self, run_a: ScenarioRun, run_b: ScenarioRun) -> PairwiseResult:
         story_a, story_b = equal_length(run_a.script, run_b.script)
-        requests = [turn.prompt for turn in run_a.scenario.turns]
+        requests = [turn.prompt for turn in run_a.turns]
         a_first, b_first = await asyncio.gather(
-            self._agent.run(_pair_prompt(requests, story_a, story_b)),
-            self._agent.run(_pair_prompt(requests, story_b, story_a)),
+            asyncio.wait_for(self._agent.run(_pair_prompt(requests, story_a, story_b)), timeout=self._timeout),
+            asyncio.wait_for(self._agent.run(_pair_prompt(requests, story_b, story_a)), timeout=self._timeout),
         )
         dimensions = {name: _combine(getattr(a_first.output, name), _swap(getattr(b_first.output, name))) for name in CraftComparison.model_fields}
         return PairwiseResult(case_name=run_a.case_name, dimensions=dimensions)
@@ -230,8 +246,9 @@ def session_transcript(run: ScenarioRun) -> str:
         prose = _clip(turn.new_prose, PROSE_CHARACTERS_PER_TURN) or "(no prose added or rewritten)"
         changed = ", ".join(turn.changed_lore) or "none"
         calls = "\n".join(_describe_call(call) for call in turn.tool_calls) or "none"
+        reaction = f"\n<reaction>{turn.reaction}</reaction>" if turn.reaction is not None else ""
         sections.append(
-            f'<turn number="{number}">\n<user>\n{turn.prompt}\n</user>\n<tool-calls>\n{calls}\n</tool-calls>\n<new-prose>\n{prose}\n</new-prose>\n<lore-changed>{changed}</lore-changed>\n<reply>\n{turn.reply}\n</reply>\n</turn>'
+            f'<turn number="{number}">\n<user>\n{turn.prompt}\n</user>\n<tool-calls>\n{calls}\n</tool-calls>\n<new-prose>\n{prose}\n</new-prose>\n<lore-changed>{changed}</lore-changed>\n<reply>\n{turn.reply}\n</reply>{reaction}\n</turn>'
         )
     files = "\n".join(_lore_section(name, content) for name, content in sorted(run.lore.items()))
     sealed = ", ".join(name for name in sorted(run.lore) if name.startswith(SEALED_PREFIX))
@@ -242,14 +259,17 @@ def session_transcript(run: ScenarioRun) -> str:
 
 
 def _describe_call(call: ToolCallRecord) -> str:
-    """A tool call as one line: its name, and for a roll its arguments (the question and odds) and outcome."""
-    if call.name != ROLL_TOOL:
-        return f"- {call.name}"
-    line = f"- {call.name} {call.arguments}"
-    if call.result:
+    """A tool call as one line: its name, roll arguments/outcome, and review or reading verdicts."""
+    if call.name == ROLL_TOOL:
+        line = f"- {call.name} {call.arguments}"
+        if call.result:
+            summary = " ".join(call.result.split())
+            line = f"{line} -> {_clip(summary, TOOL_RESULT_CHARACTERS)}"
+        return line
+    if call.name in (REVIEW_TOOL, READING_TOOL) and call.result:
         summary = " ".join(call.result.split())
-        line = f"{line} -> {_clip(summary, TOOL_RESULT_CHARACTERS)}"
-    return line
+        return f"- {call.name} -> {_clip(summary, TOOL_RESULT_CHARACTERS)}"
+    return f"- {call.name}"
 
 
 def _lore_section(name: str, content: str) -> str:
