@@ -63,6 +63,14 @@ export function useRoom(story: Ref<string>, timing: RoomTiming = ROOM_TIMING) {
   let generation = 0
   const timers = new Set<ReturnType<typeof setTimeout>>()
   const wakers = new Set<() => void>()
+  const inFlight = new Set<string>()
+
+  function clearPending(): void {
+    for (const timer of timers) clearTimeout(timer)
+    timers.clear()
+    for (const wake of [...wakers]) wake()
+    inFlight.clear()
+  }
 
   function later(milliseconds: number, action: () => void): () => void {
     const timer = setTimeout(() => {
@@ -92,18 +100,23 @@ export function useRoom(story: Ref<string>, timing: RoomTiming = ROOM_TIMING) {
   function connect(name: string): void {
     stream?.close()
     generation++
+    clearPending()
+    const openedIn = generation
     state.value = initialRoomState(name)
     connection.value = { status: 'connecting', detail: null }
     stream = openStory(
       name,
       {
         onSnapshot: (snapshot) => {
+          if (generation !== openedIn) return
           state.value = applySnapshot(state.value, snapshot)
         },
         onEvent: (event) => {
+          if (generation !== openedIn) return
           state.value = applyEvent(state.value, event)
         },
         onStatus: (status, detail) => {
+          if (generation !== openedIn) return
           connection.value = { status, detail: detail ?? null }
         },
       },
@@ -124,21 +137,25 @@ export function useRoom(story: Ref<string>, timing: RoomTiming = ROOM_TIMING) {
     generation++
     stream?.close()
     stopListening()
-    for (const timer of timers) clearTimeout(timer)
-    for (const wake of [...wakers]) wake()
+    clearPending()
   })
 
   function fail(error: unknown): void {
     state.value = applyEvent(state.value, { type: 'notice', level: 'error', text: describeError(error) })
   }
 
-  async function attempt(action: () => Promise<void>): Promise<boolean> {
+  async function attempt(action: () => Promise<void>, key?: string): Promise<boolean> {
+    if (key !== undefined && inFlight.has(key)) return false
+    const startedIn = generation
+    if (key !== undefined) inFlight.add(key)
     try {
       await action()
       return true
     } catch (error) {
-      fail(error)
+      if (generation === startedIn) fail(error)
       return false
+    } finally {
+      if (key !== undefined && generation === startedIn) inFlight.delete(key)
     }
   }
 
@@ -203,20 +220,21 @@ export function useRoom(story: Ref<string>, timing: RoomTiming = ROOM_TIMING) {
   }
 
   async function undo(): Promise<void> {
+    const startedIn = generation
     await attempt(async () => {
       const { undone } = await undoLastTurn(story.value)
-      if (!undone) {
+      if (!undone && generation === startedIn) {
         state.value = applyEvent(state.value, { type: 'notice', level: 'info', text: 'Nothing to undo.' })
       }
-    })
+    }, 'undo')
   }
 
   async function react(reaction: Reaction): Promise<void> {
-    await attempt(() => sendReaction(story.value, reaction))
+    await attempt(() => sendReaction(story.value, reaction), 'react')
   }
 
   async function clear(): Promise<void> {
-    await attempt(() => clearConversation(story.value))
+    await attempt(() => clearConversation(story.value), 'clear')
   }
 
   return {

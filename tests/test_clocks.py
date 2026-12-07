@@ -236,6 +236,26 @@ def test_changing_a_clock_keeps_where_it_last_moved() -> None:
     assert changed.moved_at == 4
 
 
+def test_negative_at_paragraph_raises_clock_error() -> None:
+    with pytest.raises(ClockError, match="negative"):
+        set_clock((), name="Storm", segments=4, visible=True, when_full="", at_paragraph=-1)
+
+    clock = _clock(filled=1, moved_at=4)
+    with pytest.raises(ClockError, match="negative"):
+        tick_clock((clock,), clock_id=clock.id, by=1, at_paragraph=-2)
+
+
+def test_no_op_clamped_tick_preserves_moved_at() -> None:
+    full = _clock(segments=4, filled=4, moved_at=7)
+    empty = _clock(segments=4, filled=0, moved_at=3)
+
+    [still_full] = tick_clock((full,), clock_id=full.id, by=2, at_paragraph=50)
+    [still_empty] = tick_clock((empty,), clock_id=empty.id, by=-1, at_paragraph=50)
+
+    assert (still_full.filled, still_full.moved_at) == (4, 7)
+    assert (still_empty.filled, still_empty.moved_at) == (0, 3)
+
+
 def test_a_clock_one_tick_from_full_is_due_and_one_left_standing_is_stalled() -> None:
     due, stalled, moving, full = _clock(name="Due", filled=5, moved_at=50), _clock(name="Stalled", moved_at=10), _clock(name="Moving", moved_at=45), _clock(name="Full", filled=6, moved_at=0)
 

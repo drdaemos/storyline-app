@@ -9,9 +9,14 @@ contains words such as "secret" or "password" that would otherwise be redacted f
 import logfire
 
 SERVICE_NAME = "storyline"
+_configured = False
 
 
 def configure_tracing() -> None:
-    """Record Pydantic AI agent runs and export them when a Logfire token is present."""
+    """Record Pydantic AI agent runs and export them when a Logfire token is present (idempotent per process)."""
+    global _configured
+    if _configured:
+        return
+    _configured = True
     logfire.configure(service_name=SERVICE_NAME, send_to_logfire="if-token-present", console=False, scrubbing=False)
     logfire.instrument_pydantic_ai()

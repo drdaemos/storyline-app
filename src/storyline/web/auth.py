@@ -77,6 +77,9 @@ class ClerkAuthenticator:
 
 
 def _bearer_token(headers: Mapping[str, str]) -> str | None:
-    scheme, _, token = headers.get("authorization", "").strip().partition(" ")
+    header = headers.get("authorization")
+    if header is None:
+        header = next((value for key, value in headers.items() if key.lower() == "authorization"), "")
+    scheme, _, token = header.strip().partition(" ")
     token = token.strip()
     return token if scheme.lower() == "bearer" and token else None

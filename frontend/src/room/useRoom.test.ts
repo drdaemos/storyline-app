@@ -38,11 +38,24 @@ class FakeServer {
   private takenIds = new Set<string>()
   private subscribers: Subscriber[] = []
 
+  undoCalls = 0
+  reactionCalls = 0
+  onUndo: (() => Promise<Response>) | null = null
+  onReaction: (() => Promise<Response>) | null = null
+
   readonly fetch = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
     if (!this.online) throw new TypeError('Failed to fetch')
     const url = String(input)
     if (url.endsWith('/events')) return this.openStream(init.signal ?? null)
     if (url.endsWith('/prompts')) return this.takePrompt(JSON.parse(String(init.body)))
+    if (url.endsWith('/undo')) {
+      this.undoCalls++
+      return this.onUndo ? this.onUndo() : new Response(JSON.stringify({ undone: true }), { status: 200 })
+    }
+    if (url.endsWith('/reactions')) {
+      this.reactionCalls++
+      return this.onReaction ? this.onReaction() : new Response(JSON.stringify({ accepted: true }), { status: 202 })
+    }
     return new Response(null, { status: 404 })
   }
 
@@ -281,5 +294,41 @@ describe('coming back to the page', () => {
     await vi.waitFor(() => expect(room.state.value.activity).toBe('thinking'))
     await vi.waitFor(() => expect(userTexts()).toEqual(['Write the storm.']))
     expect(room.state.value.outbox).toEqual([])
+  })
+})
+
+describe('room operations', () => {
+  it('deduplicates concurrent undo and reaction requests while one is in flight', async () => {
+    let finishUndo!: (response: Response) => void
+    let finishReact!: (response: Response) => void
+    server.onUndo = () => new Promise<Response>((resolve) => (finishUndo = resolve))
+    server.onReaction = () => new Promise<Response>((resolve) => (finishReact = resolve))
+
+    const firstUndo = room.undo()
+    const secondUndo = room.undo()
+    const firstReact = room.react('liked')
+    const secondReact = room.react('liked')
+    await vi.waitFor(() => expect(finishUndo).toBeDefined())
+    await vi.waitFor(() => expect(finishReact).toBeDefined())
+    finishUndo(new Response(JSON.stringify({ undone: true }), { status: 200 }))
+    finishReact(new Response(JSON.stringify({ accepted: true }), { status: 202 }))
+    await Promise.all([firstUndo, secondUndo, firstReact, secondReact])
+
+    expect(server.undoCalls).toBe(1)
+    expect(server.reactionCalls).toBe(1)
+  })
+
+  it('drops an error notice from an undo started on a previous story', async () => {
+    let finishUndo!: (response: Response) => void
+    server.onUndo = () => new Promise<Response>((resolve) => (finishUndo = resolve))
+
+    const pendingUndo = room.undo()
+    await vi.waitFor(() => expect(finishUndo).toBeDefined())
+    story.value = 'other'
+    await vi.waitFor(() => expect(room.connection.value.status).toBe('open'))
+
+    finishUndo(new Response(JSON.stringify({ detail: 'Cannot undo.' }), { status: 409 }))
+    await pendingUndo
+    expect(room.state.value.entries.some((entry) => entry.kind === 'notice')).toBe(false)
   })
 })

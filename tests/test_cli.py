@@ -210,3 +210,16 @@ def test_eval_errors_exit_with_a_usage_error(eval_service: type[FakeEvalService]
     assert "no cases in common" in capsys.readouterr().err
     out_file = eval_service.instances[0].calls[0][1][2]
     assert out_file == cli.EVAL_RUNS_DIR / "compare-a-vs-b.md"
+
+
+def test_empty_model_env_var_falls_back_to_default_and_mistyped_command_errors(
+    start_session: Mock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path
+) -> None:
+    monkeypatch.setenv("STORYLINE_MODEL", "   ")
+    cli.main(["--workspace", str(tmp_path)])
+    assert start_session.call_args.kwargs["model_name"] == cli.DEFAULT_MODEL_NAME
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["serv"])
+    assert exit_info.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err

@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from storyline.workspace import ReactionKind
 
 PROMPT_ID_MAX_LENGTH = 64
+PROMPT_MAX_LENGTH = 200_000
+MODEL_NAME_MAX_LENGTH = 200
 
 
 class CreateStoryRequest(BaseModel):
@@ -35,7 +37,7 @@ class StoryList(BaseModel):
 
 
 class PromptRequest(BaseModel):
-    text: str
+    text: str = Field(max_length=PROMPT_MAX_LENGTH)
     prompt_id: str | None = Field(default=None, min_length=1, max_length=PROMPT_ID_MAX_LENGTH)
     """Chosen by the client and sent again with every retry of the same prompt, so a retry is taken only once."""
 
@@ -47,7 +49,7 @@ class Accepted(BaseModel):
 class ModelChoice(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
-    model_name: str
+    model_name: str = Field(max_length=MODEL_NAME_MAX_LENGTH)
 
 
 class ReactionRequest(BaseModel):

@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import shutil
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -9,8 +10,8 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 
 from storyline.workspace.atomic_file import atomic_write
-from storyline.workspace.contracts import StorySelectionError
-from storyline.workspace.file_story import FileStory
+from storyline.workspace.contracts import StorySelectionError, StorySetup
+from storyline.workspace.file_story import SETUP_FILENAME, FileStory
 from storyline.workspace.taste import TASTE_FILENAME
 
 STATE_DIRECTORY = ".storyline"
@@ -48,10 +49,10 @@ class FileWorkspace:
         """Return the names of every story directory, sorted."""
         return await asyncio.to_thread(self._list_stories)
 
-    async def create_story(self, *, name: str) -> FileStory:
-        """Create a new, empty story directory."""
+    async def create_story(self, *, name: str, setup: StorySetup | None = None) -> FileStory:
+        """Create a new story directory, optionally writing its initial setup atomically."""
         async with self._write_lock:
-            return await asyncio.to_thread(self._create_story, name)
+            return await asyncio.to_thread(self._create_story, name, setup)
 
     async def open_story(self, *, name: str) -> FileStory:
         """Open an existing story directory."""
@@ -72,14 +73,27 @@ class FileWorkspace:
     def _list_stories(self) -> tuple[str, ...]:
         if not self.root.is_dir():
             return ()
-        return tuple(sorted(path.name for path in self.root.iterdir() if path.is_dir() and not path.name.startswith(".")))
+        root_resolved = self.root.resolve()
+        return tuple(
+            sorted(
+                path.name
+                for path in self.root.iterdir()
+                if not path.is_symlink() and path.is_dir() and not path.name.startswith(".") and path.resolve().is_relative_to(root_resolved)
+            )
+        )
 
-    def _create_story(self, name: str) -> FileStory:
+    def _create_story(self, name: str, setup: StorySetup | None = None) -> FileStory:
         path = self.root / _valid_story_name(name)
         try:
             path.mkdir(parents=True)
         except FileExistsError as error:
             raise StorySelectionError(f"A story named {path.name!r} already exists.") from error
+        if setup is not None:
+            try:
+                atomic_write(path / SETUP_FILENAME, setup.model_dump_json(indent=2).encode("utf-8"))
+            except BaseException:
+                shutil.rmtree(path, ignore_errors=True)
+                raise
         return FileStory(root=path, taste_path=self.taste_path)
 
     def _read_active_story(self) -> str | None:
@@ -98,4 +112,6 @@ def _valid_story_name(name: str) -> str:
         raise StorySelectionError(f"Story names must be at most {MAX_STORY_NAME_LENGTH} characters long.")
     if RESERVED_STORY_NAME.match(stripped) is not None:
         raise StorySelectionError(f"{stripped!r} is reserved by Windows and cannot be used as a story name.")
+    if stripped.lower() == TASTE_FILENAME.lower():
+        raise StorySelectionError(f"{TASTE_FILENAME!r} is reserved for the workspace's taste profile and cannot be used as a story name.")
     return stripped

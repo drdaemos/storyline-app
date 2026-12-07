@@ -49,7 +49,9 @@ class _ModifierAwareEventMonitor(win32.EventMonitor):
                     self.process_event(event)
                 if win32.wait_for_handles([handle], 100) is None:
                     continue
-                win32.KERNEL32.ReadConsoleInputW(handle, byref(input_records), MAX_EVENTS, byref(read_count))
+                read_count.value = 0
+                if not win32.KERNEL32.ReadConsoleInputW(handle, byref(input_records), MAX_EVENTS, byref(read_count)):
+                    continue
                 keys: list[str] = []
                 new_size: tuple[int, int] | None = None
                 for input_record in input_records[: read_count.value]:
@@ -71,6 +73,8 @@ class _ModifierAwareEventMonitor(win32.EventMonitor):
                     self.on_size_change(*new_size)
         except Exception as error:
             self.app.log.error("EVENT MONITOR ERROR", error)
+            if not exit_requested():
+                self.app.call_from_thread(self.app.exit)
 
 
 class ModifierAwareWindowsDriver(WindowsDriver):

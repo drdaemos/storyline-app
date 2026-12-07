@@ -410,6 +410,13 @@ describe('the outbox', () => {
     expect(state.outbox.map((prompt) => prompt.id)).toEqual(['p3'])
   })
 
+  it('settles duplicate outgoing prompts one-to-one in FIFO order', () => {
+    let state = addOutgoing(loaded(), 'p1', 'Yes.')
+    state = addOutgoing(state, 'p2', 'Yes.')
+    state = applyEvent(state, { type: 'user_message_added', text: 'Yes.' })
+    expect(state.outbox.map((prompt) => prompt.id)).toEqual(['p2'])
+  })
+
   it('keeps a prompt that only part of a message matches', () => {
     const state = applyEvent(addOutgoing(loaded(), 'p1', 'rain'), {
       type: 'user_message_added',

@@ -12,9 +12,10 @@ from collections.abc import Mapping, Sequence
 from pydantic_ai.messages import UserContent
 
 from storyline.mechanics import Mechanic
-from storyline.workspace import AgendaItem, LoreFile, Reaction, ReactionLogError, Story, render_agenda
+from storyline.workspace import AgendaError, AgendaItem, LoreFile, Reaction, ReactionLogError, Story, render_agenda
 from storyline.workspace.lore_format import lore_body
 from storyline.workspace.reactions import render_reactions
+from storyline.workspace.taste import TASTE_FILENAME
 from storyline.workspace.text_edit import Paragraph, paragraphs
 
 SNAPSHOT_OPEN = "<story-snapshot>"
@@ -24,11 +25,12 @@ HEADING_LIMIT = 40
 PLAN_FILENAME = "plan.md"
 STYLE_GUIDE_FILENAME = "style.md"
 COLLABORATION_FILENAME = "collaboration.md"
-TASTE_FILENAME = "taste.md"
 GUIDE_FILENAMES = (COLLABORATION_FILENAME, PLAN_FILENAME, STYLE_GUIDE_FILENAME)
 _SEALED_MARK = " (sealed, hidden from the user)"
 GUIDE_CHARACTERS = 4000
 AGENDA_CHARACTERS = 3000
+LORE_INDEX_CHARACTERS = 6000
+TASTE_CHARACTERS = 4000
 
 
 async def turn_prompt(story: Story, prompt: str, mechanics: Sequence[Mechanic] = (), *, registry: Mapping[str, Mechanic]) -> list[UserContent]:
@@ -44,13 +46,17 @@ async def turn_prompt(story: Story, prompt: str, mechanics: Sequence[Mechanic] =
         reactions: Sequence[Reaction] | str = await story.read_reactions()
     except ReactionLogError as error:
         reactions = str(error)
+    try:
+        agenda: Sequence[AgendaItem] | str = await story.read_agenda()
+    except AgendaError as error:
+        agenda = str(error)
     snapshot = story_snapshot(
         await story.read_script(),
         reactions=reactions,
         lore=lore,
         guides=guides,
         taste=await story.read_taste(),
-        agenda=await story.read_agenda(),
+        agenda=agenda,
         mechanics=mechanics,
         registry=registry,
         mechanic_sections=mechanic_sections,
@@ -65,7 +71,7 @@ def story_snapshot(
     guides: Mapping[str, str] | None = None,
     taste: str | None = None,
     reactions: Sequence[Reaction] | str = (),
-    agenda: Sequence[AgendaItem] = (),
+    agenda: Sequence[AgendaItem] | str = (),
     mechanics: Sequence[Mechanic] = (),
     registry: Mapping[str, Mechanic],
     mechanic_sections: Sequence[Sequence[str]] = (),
@@ -73,7 +79,7 @@ def story_snapshot(
     """Describe the story's size, headings, ending, lore, mechanics, guiding files, the user's taste, mechanic sections and agenda within a fixed budget.
 
     ``taste`` is the user's taste profile, None for a story outside a workspace, which then has no taste section.
-    ``reactions`` is the user's reaction log, newest first, or the reason it cannot be read.
+    ``reactions`` and ``agenda`` carry the saved items or the reason they could not be read.
     """
     lines = [SNAPSHOT_OPEN, *_script_section(script), *_lore_section(lore), *_mechanics_section(mechanics, registry)]
     for filename in GUIDE_FILENAMES:
@@ -87,11 +93,17 @@ def story_snapshot(
     return "\n".join(lines)
 
 
+def is_snapshot_item(item: UserContent) -> bool:
+    """Whether one part of a user prompt is a generated ``<story-snapshot>…</story-snapshot>`` block."""
+    return isinstance(item, str) and item.startswith(SNAPSHOT_OPEN) and item.rstrip().endswith(SNAPSHOT_CLOSE)
+
+
 def visible_prompt_text(content: str | Sequence[UserContent]) -> str | None:
     """Return what the user typed, without the story snapshot added for the model."""
     if isinstance(content, str):
         return content
-    texts = [item for item in content if isinstance(item, str) and not item.startswith(SNAPSHOT_OPEN)]
+    items = content[1:] if content and is_snapshot_item(content[0]) else content
+    texts = [item for item in items if isinstance(item, str)]
     return "\n\n".join(texts) or None
 
 
@@ -115,7 +127,10 @@ def _script_section(script: str) -> list[str]:
 def _lore_section(lore: Sequence[LoreFile]) -> list[str]:
     if not lore:
         return ["No lore files yet."]
-    return ["Lore files:", *(f"- {lore_file.filename}{_SEALED_MARK if lore_file.sealed else ''}: {lore_file.summary or 'missing summary'}" for lore_file in lore)]
+    rendered = "\n".join(f"- {lore_file.filename}{_SEALED_MARK if lore_file.sealed else ''}: {lore_file.summary or 'missing summary'}" for lore_file in lore)
+    if len(rendered) > LORE_INDEX_CHARACTERS:
+        rendered = f"{rendered[:LORE_INDEX_CHARACTERS]}… (cut here; list_lore shows the rest)"
+    return ["Lore files:", rendered]
 
 
 def _mechanics_section(mechanics: Sequence[Mechanic], registry: Mapping[str, Mechanic]) -> list[str]:
@@ -139,12 +154,17 @@ def _guide_section(filename: str, body: str | None) -> list[str]:
 def _taste_section(taste: str | None) -> list[str]:
     if taste is None:
         return []
-    if not taste.strip():
+    body = taste.strip()
+    if not body:
         return [f"{TASTE_FILENAME} (the user's taste, across all their stories) is empty so far."]
-    return [f"{TASTE_FILENAME} (the user's taste, across all their stories):", taste.strip()]
+    if len(body) > TASTE_CHARACTERS:
+        body = f"{body[:TASTE_CHARACTERS]}… (cut here; taste.md is longer)"
+    return [f"{TASTE_FILENAME} (the user's taste, across all their stories):", body]
 
 
-def _agenda_section(agenda: Sequence[AgendaItem]) -> list[str]:
+def _agenda_section(agenda: Sequence[AgendaItem] | str) -> list[str]:
+    if isinstance(agenda, str):
+        return ["Agenda:", f"The agenda cannot be read: {agenda}"]
     rendered = render_agenda(agenda)
     if len(rendered) > AGENDA_CHARACTERS:
         rendered = f"{rendered[:AGENDA_CHARACTERS]}… (cut here; the agenda is longer)"

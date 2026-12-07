@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import type { Activity } from '@/protocol/types'
+import { computed, onBeforeUpdate, ref, watch } from 'vue'
 import { ROLE_FILES } from '@/room/useStoryFiles'
 import type { StoryFiles } from '@/room/useStoryFiles'
 import LorePage from './LorePage.vue'
@@ -8,7 +7,7 @@ import RoleFilePage from './RoleFilePage.vue'
 import ScriptPage from './ScriptPage.vue'
 import SealedPage from './SealedPage.vue'
 
-const props = defineProps<{ files: StoryFiles; activity: Activity }>()
+const props = defineProps<{ files: StoryFiles; working: boolean }>()
 
 const BASE_TABS = [
   { id: 'script', label: 'Script' },
@@ -43,7 +42,9 @@ watch(sealedCount, (count) => {
   if (count === 0 && active.value === 'sealed') active.value = 'lore'
 })
 const tabButtons = ref<HTMLButtonElement[]>([])
-const writing = computed(() => props.activity === 'writing')
+onBeforeUpdate(() => {
+  tabButtons.value = []
+})
 
 function select(id: TabId, focus = false): void {
   active.value = id
@@ -83,7 +84,7 @@ function onTabKeydown(event: KeyboardEvent, index: number): void {
         @click="select(tab.id)"
         @keydown="onTabKeydown($event, index)"
       >
-        {{ tab.label }}
+        <span class="bookmark__label">{{ tab.label }}</span>
       </button>
     </div>
 
@@ -96,7 +97,7 @@ function onTabKeydown(event: KeyboardEvent, index: number): void {
           role="tabpanel"
           aria-labelledby="tab-script"
         >
-          <ScriptPage :script="files.script.value" :baseline="files.scriptBaseline.value" :writing="writing" />
+          <ScriptPage :script="files.script.value" :baseline="files.scriptBaseline.value" :working="working" />
         </div>
 
         <div
@@ -193,6 +194,15 @@ function onTabKeydown(event: KeyboardEvent, index: number): void {
   transition:
     height 140ms ease,
     filter 140ms ease;
+}
+
+.bookmark__label {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bookmark--script {

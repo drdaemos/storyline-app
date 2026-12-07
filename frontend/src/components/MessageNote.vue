@@ -22,9 +22,11 @@ const empty = computed(() => props.entry.text.trim() === '')
     :data-role="entry.role"
     :aria-busy="streaming"
   >
-    <p v-if="entry.role === 'user'" class="note__user">{{ entry.text }}</p>
-    <p v-if="pending" class="note__pending" role="status">{{ pending }}</p>
-    <!-- eslint-disable-next-line vue/no-v-html -- markdown-it renders with raw HTML disabled -->
+    <template v-if="entry.role === 'user'">
+      <p class="note__user">{{ entry.text }}</p>
+      <p v-if="pending" class="note__pending" role="status">{{ pending }}</p>
+    </template>
+    <!-- renderMarkdown escapes raw HTML except whitelisted details/summary tags -->
     <div v-else class="prose prose--note" v-html="html"></div>
   </div>
 </template>

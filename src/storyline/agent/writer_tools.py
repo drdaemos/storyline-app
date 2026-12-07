@@ -15,6 +15,7 @@ from storyline.workspace import (
     AgendaItem,
     AgendaStatus,
     Story,
+    StorySetup,
     StorySetupError,
     TextEdit,
     WorkspaceEditError,
@@ -196,16 +197,26 @@ def mechanic_toolset(registry: Mapping[str, Mechanic]) -> FunctionToolset[Story]
             mechanic_id: The id of a mechanic listed as available in the snapshot, such as sealed.
         """
         wanted = mechanic_id.strip()
-        try:
-            setup = await ctx.deps.read_setup()
+        already_enabled = False
+        added_ids: list[str] = []
+
+        def apply(setup: StorySetup) -> StorySetup:
+            nonlocal already_enabled, added_ids
             current = [mechanic.id for mechanic in resolve_mechanics(setup.mechanics, registry)]
             if wanted in current:
-                return f"The {wanted} mechanic is already in use in this story; nothing changed."
+                already_enabled = True
+                return setup
             enabled = [mechanic.id for mechanic in resolve_mechanics([*current, wanted], registry)]
-            await ctx.deps.write_setup(setup=setup.model_copy(update={"mechanics": tuple(enabled)}))
+            added_ids = [mechanic for mechanic in enabled if mechanic not in current]
+            return setup.model_copy(update={"mechanics": tuple(enabled)})
+
+        try:
+            await ctx.deps.change_setup(change=apply)
         except (MechanicError, StorySetupError) as error:
             raise ToolFailed(str(error)) from error
-        added = ", ".join(mechanic for mechanic in enabled if mechanic not in current)
+        if already_enabled:
+            return f"The {wanted} mechanic is already in use in this story; nothing changed."
+        added = ", ".join(added_ids)
         return f"Enabled: {added}. It takes effect from the next turn: its instructions and tools are not available in this one."
 
     return toolset
@@ -270,9 +281,10 @@ async def update_agenda_item(
 
 
 def _agenda_item(item: AgendaItemInput) -> AgendaItem:
-    if item.id is None:
+    item_id = item.id.strip() if item.id is not None else ""
+    if not item_id:
         return AgendaItem(title=item.title.strip(), status=item.status, outcome=item.outcome.strip())
-    return AgendaItem(id=item.id, title=item.title.strip(), status=item.status, outcome=item.outcome.strip())
+    return AgendaItem(id=item_id, title=item.title.strip(), status=item.status, outcome=item.outcome.strip())
 
 
 def _describe(verb: str, edit: TextEdit) -> str:

@@ -42,4 +42,20 @@ describe('ToolStamp', () => {
     expect(wrapper.text()).toContain('She is the ferryman.')
     expect(wrapper.text()).toContain('vera.md')
   })
+
+  it('collapses and hides again when reused for a different sealed call', async () => {
+    const wrapper = mount(ToolStamp, { props: { entry: entry({ tool_call_id: 't1', sealed: true }) } })
+    await wrapper.get('.stamp__button').trigger('click')
+    await wrapper.get('.stamp__reveal').trigger('click')
+    expect(wrapper.text()).toContain('She is the ferryman.')
+
+    await wrapper.setProps({
+      entry: entry({ tool_call_id: 't2', sealed: true, result: 'Another secret.' }),
+    })
+    expect(wrapper.get('.stamp__button').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.text()).not.toContain('Another secret.')
+    await wrapper.get('.stamp__button').trigger('click')
+    expect(wrapper.text()).toContain('spoil')
+    expect(wrapper.text()).not.toContain('Another secret.')
+  })
 })

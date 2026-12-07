@@ -44,9 +44,14 @@ watch(modelOpen, async (isOpen) => {
   modelField.value?.select()
 })
 
+function closeModel(): void {
+  modelOpen.value = false
+  modelButton.value?.focus()
+}
+
 function saveModel(): void {
   const name = modelDraft.value.trim()
-  modelOpen.value = false
+  closeModel()
   if (name && name !== props.modelName) emit('change-model', name)
 }
 
@@ -55,19 +60,28 @@ const menuOpen = ref(false)
 const confirmingClear = ref(false)
 const menuRoot = ref<HTMLElement | null>(null)
 const menuButton = ref<HTMLButtonElement | null>(null)
+const keepButton = ref<HTMLButtonElement | null>(null)
 useDismiss(menuOpen, menuRoot, menuButton)
 
 watch(menuOpen, (isOpen) => {
   if (!isOpen) confirmingClear.value = false
 })
 
+watch(confirmingClear, async (confirming) => {
+  if (!confirming) return
+  await nextTick()
+  keepButton.value?.focus()
+})
+
 function undo(): void {
   menuOpen.value = false
+  menuButton.value?.focus()
   emit('undo')
 }
 
 function clear(): void {
   menuOpen.value = false
+  menuButton.value?.focus()
   emit('clear')
 }
 </script>
@@ -87,7 +101,7 @@ function clear(): void {
             type="button"
             class="header__model"
             :aria-expanded="modelOpen"
-            aria-controls="model-popover"
+            :aria-controls="modelOpen ? 'model-popover' : undefined"
             :title="`Model: ${modelName}. Change it.`"
             @click="modelOpen = !modelOpen"
           >
@@ -106,7 +120,7 @@ function clear(): void {
             />
             <p class="popover__note">A turn that is running finishes on the previous model.</p>
             <div class="popover__actions">
-              <button type="button" class="popover__button" @click="modelOpen = false">Cancel</button>
+              <button type="button" class="popover__button" @click="closeModel">Cancel</button>
               <button type="submit" class="popover__button popover__button--primary">Use this model</button>
             </div>
           </form>
@@ -140,7 +154,7 @@ function clear(): void {
           class="header__more"
           aria-label="More actions"
           :aria-expanded="menuOpen"
-          aria-controls="more-popover"
+          :aria-controls="menuOpen ? 'more-popover' : undefined"
           @click="menuOpen = !menuOpen"
         >
           <span aria-hidden="true">⋯</span>
@@ -160,7 +174,9 @@ function clear(): void {
               Clear the whole conversation? The story's files stay.
             </p>
             <div class="popover__actions">
-              <button type="button" class="popover__button" @click="confirmingClear = false">Keep it</button>
+              <button ref="keepButton" type="button" class="popover__button" @click="confirmingClear = false">
+                Keep it
+              </button>
               <button type="button" class="popover__button popover__button--danger" @click="clear">
                 Clear conversation
               </button>

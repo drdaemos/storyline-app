@@ -9,7 +9,7 @@ from pathlib import Path
 
 from storyline.room.protocol import protocol_schema
 
-FRONTEND_PROTOCOL_PATH = Path("frontend/src/protocol/protocol.json")
+FRONTEND_PROTOCOL_PATH = Path(__file__).resolve().parents[3] / "frontend" / "src" / "protocol" / "protocol.json"
 
 
 def protocol_document() -> str:

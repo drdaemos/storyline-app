@@ -98,6 +98,9 @@ async def remove_clock(ctx: RunContext[Story], clock_id: str, outcome: str) -> s
     return f"Removed the clock ({outcome.strip()}).\n{render_clocks(clocks, now=await _paragraph_count(ctx.deps))}"
 
 
+CLOCKS_CHARACTERS = 4000
+
+
 class ClocksMechanic(Mechanic):
     """Gives the writer clocks that build toward events, some of them hidden from the user."""
 
@@ -116,7 +119,10 @@ class ClocksMechanic(Mechanic):
         if not clocks:
             return ["Clocks: none yet."]
         now = await _paragraph_count(story)
-        return [f"Clocks (the script has {now} paragraphs):", *(render_clock(clock, now=now) for clock in clocks)]
+        rendered = "\n".join(render_clock(clock, now=now) for clock in clocks)
+        if len(rendered) > CLOCKS_CHARACTERS:
+            rendered = f"{rendered[:CLOCKS_CHARACTERS]}… (cut here; clocks are longer)"
+        return [f"Clocks (the script has {now} paragraphs):", rendered]
 
     def seals(self, tool_name: str, arguments: Mapping[str, object]) -> bool:
         """Hidden clocks would leak in the call; visible ones are shown in the panel anyway."""

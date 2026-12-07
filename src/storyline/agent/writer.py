@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pydantic_ai import Agent
 from pydantic_ai.capabilities import WebSearch
+from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
 from storyline.agent.models import resolve_model
@@ -18,6 +19,10 @@ DEFAULT_MODEL_NAME = "openrouter:meta/muse-spark-1.3"
 WRITER_PROMPT_PATH = Path(__file__).with_name("prompts") / "writer.md"
 WRITER_INSTRUCTIONS = WRITER_PROMPT_PATH.read_text(encoding="utf-8")
 WRITER_SKILLS_PATH = Path(__file__).with_name("skills")
+SUBAGENT_PROMPT_PATHS = (
+    Path(__file__).parent.parent / "mechanics" / "reviewer.md",
+    Path(__file__).parent.parent / "mechanics" / "reader_agent.md",
+)
 WRITER_MAX_OUTPUT_TOKENS = 16_000
 """Output cap per model response, explicit so a large tool call is not cut off mid-JSON by a provider default."""
 
@@ -32,25 +37,48 @@ def writer_prompt_version(instructions: str, preset: Preset) -> str:
     return prompt_version("\n\n".join((instructions, preset.layer)))
 
 
-def catalog_prompt_version(instructions: str, presets: PresetCatalog, mechanics: Mapping[str, Mechanic]) -> str:
+def _directory_parts(directory: Path) -> list[str]:
+    return [f"{path.relative_to(directory).as_posix()}\n{path.read_text(encoding='utf-8')}" for path in sorted(directory.rglob("*")) if path.is_file()]
+
+
+def catalog_prompt_version(
+    instructions: str,
+    presets: PresetCatalog,
+    mechanics: Mapping[str, Mechanic],
+    *,
+    core_skills: Path = WRITER_SKILLS_PATH,
+) -> str:
     """Return a short stable identifier for everything a run of any bundled story kind is prompted with.
 
-    That is the core instructions, every preset's layer, review checklist and skills, and every registered mechanic's
-    prompt, so a change to any of them changes the version. Presets and mechanics are taken in id order.
+    Includes core instructions, core skills, every preset's layer/review checklist/skills, every registered mechanic's
+    prompt and skills, and sub-agent prompts (reviewer and cold reader).
     """
-    parts = [instructions]
+    parts = [instructions, *_directory_parts(core_skills)]
     for preset in sorted(presets, key=lambda item: item.id):
         parts += [preset.id, preset.layer, preset.review_checklist or ""]
         if preset.skills_dir is not None:
-            parts += [f"{path.relative_to(preset.skills_dir).as_posix()}\n{path.read_text(encoding='utf-8')}" for path in sorted(preset.skills_dir.rglob("*")) if path.is_file()]
-    parts += [f"{mechanic_id}\n{mechanics[mechanic_id].prompt}" for mechanic_id in sorted(mechanics)]
+            parts += _directory_parts(preset.skills_dir)
+    for mechanic_id in sorted(mechanics):
+        mechanic = mechanics[mechanic_id]
+        parts.append(f"{mechanic_id}\n{mechanic.prompt}")
+        if mechanic.skills_dir is not None:
+            parts += _directory_parts(mechanic.skills_dir)
+    for path in SUBAGENT_PROMPT_PATHS:
+        if path.is_file():
+            parts.append(f"{path.name}\n{path.read_text(encoding='utf-8')}")
     return prompt_version("\n\n".join(parts))
 
 
-def create_writer_agent(*, model_name: str = DEFAULT_MODEL_NAME, instructions: str = WRITER_INSTRUCTIONS) -> Agent[Story, str]:
+def create_writer_agent(
+    *,
+    model_name: str = DEFAULT_MODEL_NAME,
+    model: Model | str | None = None,
+    instructions: str = WRITER_INSTRUCTIONS,
+) -> Agent[Story, str]:
     """Create an agent that can edit one story through the story boundary."""
+    resolved = model if model is not None else resolve_model(model_name)
     return Agent(
-        resolve_model(model_name),
+        resolved,
         name="storyline_writer",
         deps_type=Story,
         instructions=instructions,

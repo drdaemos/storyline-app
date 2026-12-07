@@ -1,5 +1,6 @@
 """Story presets: the bundled kinds of story and how the writer works together with the user on each."""
 
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,7 @@ PRESETS_PATH = Path(__file__).parent
 PRESET_FILENAME = "preset.md"
 PRESET_SKILLS_DIRNAME = "skills"
 REVIEW_FILENAME = "review.md"
+_FRONTMATTER = re.compile(r"\A---[ \t]*\n(?P<header>[\s\S]*?)\n---[ \t]*(?:\n|\Z)")
 
 
 class PresetError(ValueError):
@@ -112,16 +114,17 @@ def _review_checklist(directory: Path) -> str | None:
 
 
 def _split_frontmatter(path: Path) -> tuple[dict[str, object], str]:
-    parts = path.read_text(encoding="utf-8").split("---\n", 2)
-    if len(parts) != 3 or parts[0].strip():
+    text = path.read_text(encoding="utf-8")
+    match = _FRONTMATTER.match(text)
+    if match is None:
         raise PresetError(f"{path}: the file must start with a --- delimited header.")
     try:
-        header = yaml.safe_load(parts[1])
+        header = yaml.safe_load(match.group("header"))
     except yaml.YAMLError as error:
         raise PresetError(f"{path}: the header is not valid YAML: {error}") from error
     if not isinstance(header, dict):
         raise PresetError(f"{path}: the header must be a mapping.")
-    return header, parts[2]
+    return header, text[match.end() :]
 
 
 def _required_text(header: dict[str, object], key: str, path: Path) -> str:

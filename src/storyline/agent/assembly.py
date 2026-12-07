@@ -30,11 +30,24 @@ class RunAssembly:
 
 def assemble(preset: Preset, mechanics: Sequence[Mechanic] = (), *, core_skills: Path = WRITER_SKILLS_PATH) -> RunAssembly:
     """Assemble the run additions for a preset and the story's mechanics; a preset skill with a core skill's name replaces it."""
-    overridden = sorted(_skill_names(core_skills) & _skill_names(preset.skills_dir)) if preset.skills_dir is not None else []
+    preset_names = _skill_names(preset.skills_dir) if preset.skills_dir is not None else set()
+    mechanic_names = {name for mechanic in mechanics if mechanic.skills_dir is not None for name in _skill_names(mechanic.skills_dir)}
+    overridden = sorted(_skill_names(core_skills) & (preset_names | mechanic_names))
     catalog: list[AbstractCapability[Story]] = [Skills(core_skills, exclude=overridden) if overridden else Skills(core_skills)]
-    if preset.skills_dir is not None and _skill_names(preset.skills_dir):
+    seen = (_skill_names(core_skills) - set(overridden)) | preset_names
+    if preset.skills_dir is not None and preset_names:
         catalog.append(Skills(preset.skills_dir))
-    catalog.extend(Skills(mechanic.skills_dir) for mechanic in mechanics if mechanic.skills_dir is not None and _skill_names(mechanic.skills_dir))
+    for mechanic in mechanics:
+        if mechanic.skills_dir is None:
+            continue
+        names = _skill_names(mechanic.skills_dir)
+        if not names:
+            continue
+        exclude = sorted(names & seen)
+        remaining = names - seen
+        if remaining:
+            catalog.append(Skills(mechanic.skills_dir, exclude=exclude) if exclude else Skills(mechanic.skills_dir))
+            seen |= remaining
     sections = [preset.layer, *(mechanic.prompt for mechanic in mechanics if mechanic.prompt)]
     toolsets = tuple(mechanic.toolset for mechanic in mechanics if mechanic.toolset is not None)
     return RunAssembly(instructions="\n\n".join(sections), capabilities=tuple(catalog), toolsets=toolsets)

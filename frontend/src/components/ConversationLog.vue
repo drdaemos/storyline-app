@@ -32,7 +32,10 @@ const { unseen, jumpToEnd } = useFollowScroll(scroller, () => [props.entries, pr
         <p v-if="hiddenEntries > 0" class="log__hidden">
           … {{ hiddenEntries }} earlier {{ hiddenEntries === 1 ? 'entry' : 'entries' }} not shown
         </p>
-        <template v-for="(entry, index) in entries" :key="index">
+        <template
+          v-for="(entry, index) in entries"
+          :key="entry.kind === 'tool_call' ? `tool:${entry.tool_call_id}:${index}` : `${entry.kind}:${index}`"
+        >
           <MessageNote v-if="entry.kind === 'message'" :entry="entry" />
           <ToolStamp v-else-if="entry.kind === 'tool_call'" :entry="entry" />
           <NoticeLine v-else :notice="entry" />

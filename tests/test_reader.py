@@ -9,7 +9,7 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from storyline.agent import TurnOutcome, WritingSession, create_writer_agent, tool_call_is_sealed
-from storyline.agent.reader import USER_WORDS_CHARACTERS
+from storyline.agent.reader import USER_WORDS_CHARACTERS, user_words
 from storyline.agent.reviewer import REVIEW_MODEL_ENV_VAR
 from storyline.mechanics import Mechanic, resolve_mechanics
 from storyline.presets import BUNDLED_PRESETS
@@ -180,6 +180,34 @@ async def test_the_writers_model_reads_when_nothing_is_set(tmp_path, monkeypatch
     await _read(tmp_path, writer)
 
     assert len(writer.prompts) == 1
+
+
+@pytest.mark.asyncio
+async def test_request_reading_rejects_blank_text(tmp_path) -> None:
+    reader = Reader()
+    story = await story_with(tmp_path, preset="co-writing", mechanics=("reader",))
+    _, outcome, [result] = await run_turn(story, _writer(reader, text="   \n  "), "Pitch something.")
+
+    assert outcome is TurnOutcome.COMPLETED
+    assert result.outcome == "failed"
+    assert reader.prompts == []
+
+
+@pytest.mark.asyncio
+async def test_invalid_review_model_fails_the_reader_tool_without_leaking_review_error(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(REVIEW_MODEL_ENV_VAR, "not-a-model")
+    reader = Reader()
+
+    outcome, [result] = await _read(tmp_path, reader)
+
+    assert outcome is TurnOutcome.COMPLETED
+    assert result.outcome == "failed" and REVIEW_MODEL_ENV_VAR in str(result.content)
+    assert reader.prompts == []
+
+
+def test_user_words_returns_empty_when_limit_is_non_positive() -> None:
+    assert user_words([], limit=0) == []
+    assert user_words([], limit=-5) == []
 
 
 # Registration

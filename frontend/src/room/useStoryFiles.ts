@@ -52,38 +52,45 @@ export function useStoryFiles(input: StoryFilesInput) {
   /** Every lore file asked for so far, by filename. */
   const loreFiles = reactive<Record<string, Loaded>>({})
   const wanted = new Set<string>()
+  let scriptSeq = 0
+  let loreIndexSeq = 0
+  const loreFileSeq = new Map<string, number>()
 
   async function loadScript(story: string): Promise<void> {
+    const seq = ++scriptSeq
     try {
       const { text } = await readScript(story)
-      if (story !== input.story.value) return
+      if (seq !== scriptSeq || story !== input.story.value) return
       script.value = { status: 'ready', text, error: null }
       // A room opened mid-turn has no earlier script to compare with; the first read is the baseline.
       if (scriptBaseline.value === null && input.activity.value !== 'idle') scriptBaseline.value = text
     } catch (error) {
-      if (story !== input.story.value) return
+      if (seq !== scriptSeq || story !== input.story.value) return
       script.value = failure(error, script.value.text)
     }
   }
 
   async function loadLoreIndex(story: string): Promise<void> {
+    const seq = ++loreIndexSeq
     try {
       const { files } = await listLore(story)
-      if (story !== input.story.value) return
+      if (seq !== loreIndexSeq || story !== input.story.value) return
       loreIndex.value = { status: 'ready', files, error: null }
     } catch (error) {
-      if (story !== input.story.value) return
+      if (seq !== loreIndexSeq || story !== input.story.value) return
       loreIndex.value = { status: 'error', files: loreIndex.value.files, error: describeError(error) }
     }
   }
 
   async function loadLoreFile(story: string, filename: string): Promise<void> {
+    const seq = (loreFileSeq.get(filename) ?? 0) + 1
+    loreFileSeq.set(filename, seq)
     try {
       const { text } = await readLore(story, filename)
-      if (story !== input.story.value) return
+      if (loreFileSeq.get(filename) !== seq || story !== input.story.value) return
       loreFiles[filename] = { status: 'ready', text, error: null }
     } catch (error) {
-      if (story !== input.story.value) return
+      if (loreFileSeq.get(filename) !== seq || story !== input.story.value) return
       loreFiles[filename] = failure(error, loreFiles[filename]?.text ?? '')
     }
   }
@@ -97,13 +104,17 @@ export function useStoryFiles(input: StoryFilesInput) {
 
   /** Ask for a lore file to be shown; it is read now and again whenever lore changes. */
   function want(filename: string): void {
-    if (wanted.has(filename)) return
+    if (!input.story.value) return
+    if (wanted.has(filename) && loreFiles[filename]?.status !== 'error') return
     wanted.add(filename)
     loreFiles[filename] = emptyLoaded()
     void loadLoreFile(input.story.value, filename)
   }
 
   function reset(): void {
+    scriptSeq++
+    loreIndexSeq++
+    loreFileSeq.clear()
     script.value = emptyLoaded()
     scriptBaseline.value = null
     loreIndex.value = { status: 'loading', files: [], error: null }

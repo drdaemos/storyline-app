@@ -63,6 +63,12 @@ class EventStreamResponse(StreamingResponse):
             await asyncio.gather(streaming, disconnected, return_exceptions=True)
             self._subscription.close()
 
+    def __del__(self) -> None:
+        try:
+            self._subscription.close()
+        except RuntimeError:
+            pass
+
 
 async def _wait_for_disconnect(receive: Receive) -> None:
     while (await receive())["type"] != "http.disconnect":

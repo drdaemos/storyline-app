@@ -1,7 +1,7 @@
 /** Which of the room's side panels (agenda, clocks) the user keeps shown; remembered on this device. */
 import { ref, watch } from 'vue'
 import type { Ref } from 'vue'
-import { NARROW_SCREEN, useMediaQuery } from './useMediaQuery'
+import { NARROW_SCREEN } from './useMediaQuery'
 
 export const PANELS_STORAGE_KEY = 'storyline.panels'
 
@@ -29,7 +29,10 @@ function readStored(): Stored {
  * narrow one hides them, so the conversation keeps the room.
  */
 export function usePanels(): Panels {
-  const shownByDefault = !useMediaQuery(NARROW_SCREEN).value
+  const narrow = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia(NARROW_SCREEN).matches
+    : false
+  const shownByDefault = !narrow
   const stored = readStored()
   const agenda = ref(typeof stored.agenda === 'boolean' ? stored.agenda : shownByDefault)
   const clocks = ref(typeof stored.clocks === 'boolean' ? stored.clocks : shownByDefault)

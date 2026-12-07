@@ -1,5 +1,6 @@
 """Tests for the web API: every route's success path and error statuses, users kept apart, and the frontend fallback."""
 
+import asyncio
 import shutil
 from pathlib import Path
 
@@ -464,3 +465,52 @@ async def test_without_a_frontend_build_the_api_still_works(tmp_path) -> None:
 
     assert root.status_code == 404
     assert stories.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_static_files_set_cache_headers_and_reject_null_bytes(tmp_path, frontend) -> None:
+    async with http_client(local_app(tmp_path, static_dir=frontend)) as client:
+        root = await client.get("/")
+        asset = await client.get("/assets/app.js")
+        null_path = await client.get("/%00index.html")
+
+    assert root.headers["cache-control"] == "no-cache"
+    assert "immutable" in asset.headers["cache-control"]
+    assert null_path.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_oversized_prompt_and_model_name_are_rejected(tmp_path) -> None:
+    async with http_client(local_app(tmp_path)) as client:
+        await _create(client, "harbor")
+        big_prompt = await client.post("/api/stories/harbor/prompts", json={"text": "a" * 200_001})
+        big_model = await client.put("/api/stories/harbor/model", json={"model_name": "openrouter:" + "x" * 200})
+
+    assert big_prompt.status_code == 400
+    assert big_model.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_concurrent_prompt_retry_propagates_failure_instead_of_false_202(tmp_path) -> None:
+    gate = asyncio.Event()
+    entered = asyncio.Event()
+    app = local_app(tmp_path)
+    async with http_client(app) as client:
+        await _create(client, "harbor")
+
+        async def failing_send(text: str) -> None:
+            entered.set()
+            await gate.wait()
+            raise RuntimeError("boom")
+
+        async with rooms_of(app).use("local", "harbor") as room:
+            room.send_prompt = failing_send  # type: ignore[method-assign]
+            first = asyncio.create_task(client.post("/api/stories/harbor/prompts", json={"text": "Hi.", "prompt_id": "dup-1"}))
+            await entered.wait()
+            second = asyncio.create_task(client.post("/api/stories/harbor/prompts", json={"text": "Hi.", "prompt_id": "dup-1"}))
+            await asyncio.sleep(0.02)
+            gate.set()
+            with pytest.raises(RuntimeError, match="boom"):
+                await first
+            with pytest.raises(RuntimeError, match="boom"):
+                await second

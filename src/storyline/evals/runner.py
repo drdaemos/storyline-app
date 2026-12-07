@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai import Agent
-from pydantic_ai.messages import BaseToolCallPart, ModelMessage, ModelResponse
+from pydantic_ai.messages import BaseToolCallPart, ModelMessage, ModelRequest, ModelResponse, RetryPromptPart, ToolReturnPart
 from pydantic_ai.models import Model
 
 from storyline.agent import WritingSession
@@ -24,6 +24,7 @@ class ToolCallRecord(BaseModel):
 
     name: str
     arguments: str
+    result: str | None = None
 
 
 class TurnRecord(BaseModel):
@@ -71,6 +72,18 @@ class ScenarioRun(BaseModel):
     @property
     def script(self) -> str:
         return self.turns[-1].script_after
+
+    @property
+    def starting_script(self) -> str:
+        return self.turns[0].script_before if self.turns else ""
+
+    @property
+    def written_prose(self) -> str:
+        """Final paragraphs of script.md that were added or rewritten relative to the seed story (counted once)."""
+        if not self.turns:
+            return ""
+        seed = {paragraph.text for paragraph in paragraphs(self.starting_script)}
+        return "\n\n".join(paragraph.text for paragraph in paragraphs(self.script) if paragraph.text not in seed)
 
     @property
     def lore(self) -> dict[str, str]:
@@ -133,10 +146,19 @@ async def _story_files(story: Story) -> tuple[str, dict[str, str]]:
 
 
 def _tool_calls(messages: list[ModelMessage]) -> tuple[ToolCallRecord, ...]:
-    return tuple(
-        ToolCallRecord(name=part.tool_name, arguments=part.args_as_json_str())
-        for message in messages
-        if isinstance(message, ModelResponse)
-        for part in message.parts
-        if isinstance(part, BaseToolCallPart)
-    )
+    records: list[ToolCallRecord] = []
+    for index, message in enumerate(messages):
+        if not isinstance(message, ModelResponse):
+            continue
+        next_message = messages[index + 1] if index + 1 < len(messages) else None
+        results: dict[str, str] = {}
+        if isinstance(next_message, ModelRequest):
+            for part in next_message.parts:
+                if isinstance(part, ToolReturnPart):
+                    results[part.tool_call_id] = str(part.content)
+                elif isinstance(part, RetryPromptPart) and part.tool_name is not None:
+                    results[part.tool_call_id] = part.model_response()
+        for part in message.parts:
+            if isinstance(part, BaseToolCallPart):
+                records.append(ToolCallRecord(name=part.tool_name, arguments=part.args_as_json_str(), result=results.get(part.tool_call_id)))
+    return tuple(records)

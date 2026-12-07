@@ -49,9 +49,14 @@ function tagToken(state: StateCore, tag: string): Token {
 }
 
 /** Split a raw HTML block around the allowed tags; the text between them is Markdown. */
-function expandHtmlBlock(state: StateCore, content: string): Token[] {
-  if (!SPLIT_ALLOWED_TAGS.test(content)) return plainParagraph(state, content.trim())
+function expandHtmlBlock(state: StateCore, content: string, map: [number, number] | null): Token[] {
+  if (!SPLIT_ALLOWED_TAGS.test(content)) {
+    const tokens = plainParagraph(state, content.trim())
+    if (tokens[0]) tokens[0].map = map
+    return tokens
+  }
   const tokens: Token[] = []
+  const nestedEnv: Env = state.env.references ? { references: state.env.references } : {}
   let inSummary = false
   for (const piece of content.split(SPLIT_ALLOWED_TAGS)) {
     if (ALLOWED_TAG.test(piece)) {
@@ -61,16 +66,16 @@ function expandHtmlBlock(state: StateCore, content: string): Token[] {
     }
     const text = piece.trim()
     if (text === '') continue
-    tokens.push(...(inSummary ? state.md.parseInline(text, {}) : state.md.parse(text, {})))
+    tokens.push(...(inSummary ? state.md.parseInline(text, nestedEnv) : state.md.parse(text, nestedEnv)))
   }
-  for (const token of tokens) token.map = null
+  for (const token of tokens) token.map = token.level === 0 && token.nesting !== -1 ? map : null
   return tokens
 }
 
 /** Raw HTML is parsed but not trusted: allowed tags stay, everything else becomes text. */
 function restrictHtml(state: StateCore): void {
   state.tokens = state.tokens.flatMap((token) => {
-    if (token.type === 'html_block') return expandHtmlBlock(state, token.content)
+    if (token.type === 'html_block') return expandHtmlBlock(state, token.content, token.map)
     for (const child of token.children ?? []) {
       if (child.type === 'html_inline' && !ALLOWED_TAG.test(child.content)) child.type = 'text'
     }
@@ -130,7 +135,7 @@ export function freshInkStart(baseline: string | null, current: string): number 
   return before.length
 }
 
-const LORE_HEADER = /^﻿?---[ \t]*\n(?:[\s\S]*?\n)?---[ \t]*(?:\n|$)/
+const LORE_HEADER = /^\uFEFF?---[ \t]*\n(?:[\s\S]*?\n)?---[ \t]*(?:\n|$)/
 
 /** Drop the leading `---` summary/keywords header of a lore file; text without one is returned unchanged. */
 export function stripLoreHeader(text: string): string {

@@ -7,6 +7,9 @@ from fastapi.responses import FileResponse
 
 INDEX_FILENAME = "index.html"
 API_PREFIX = "api"
+ASSETS_PREFIX = "assets/"
+IMMUTABLE_CACHE = {"Cache-Control": "public, max-age=31536000, immutable"}
+NO_CACHE = {"Cache-Control": "no-cache"}
 
 
 def default_static_dir() -> Path:
@@ -26,11 +29,15 @@ def mount_frontend(app: FastAPI, static_dir: Path) -> bool:
 
     @app.get("/{path:path}", include_in_schema=False)
     async def frontend(path: str) -> FileResponse:
-        if path == API_PREFIX or path.startswith(f"{API_PREFIX}/"):
+        if path == API_PREFIX or path.startswith(f"{API_PREFIX}/") or "\x00" in path:
             raise HTTPException(status_code=404, detail="Not Found")
-        requested = (root / path).resolve()
+        try:
+            requested = (root / path).resolve()
+        except (OSError, ValueError):
+            raise HTTPException(status_code=404, detail="Not Found") from None
         if requested.is_relative_to(root) and requested.is_file():
-            return FileResponse(requested)
-        return FileResponse(index)
+            headers = IMMUTABLE_CACHE if path.startswith(ASSETS_PREFIX) else (NO_CACHE if requested == index else None)
+            return FileResponse(requested, headers=headers)
+        return FileResponse(index, headers=NO_CACHE)
 
     return True

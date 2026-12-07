@@ -5,24 +5,19 @@ description = "Interactive AI Writer Room application"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "alembic>=1.17.0",
     "clerk-backend-api>=3.3.1",
-    "click",
-    "dotenv>=0.9.9",
     "fastapi>=0.116.1",
-    "httpx>=0.28.1",
-    "psycopg2-binary>=2.9.10",
     "pydantic>=2.11.7",
-    "pydantic-ai[examples]>=2.51.0",
     "pydantic-ai-harness>=0.18.1",
-    "pytest>=8.4.1",
     "pyyaml",
     "rich>=14.1.0",
-    "sqlalchemy>=2.0.43",
     "uvicorn[standard]>=0.35.0",
     "textual>=8.2.8",
-    "logfire[system-metrics]>=5.1.0",
     "pydantic-evals>=2.51.0",
+    "python-dotenv>=1.2.1",
+    "markdown-it-py>=4.0.0",
+    "pydantic-ai>=2.51.0",
+    "logfire>=5.1.0",
 ]
 
 [build-system]
@@ -51,6 +46,8 @@ test = [
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.0.2",
     "pytest-asyncio>=1.2.0",
     "python-lsp-server>=1.13.0",
     "ruff>=0.8.0",

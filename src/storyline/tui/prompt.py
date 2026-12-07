@@ -59,7 +59,7 @@ class PromptBlock(Vertical):
         max-height: 6;
         padding: 1 3 1 1;
         border: none;
-        background: #2a2a2d;
+        background: $surface;
     }
     PromptBlock OptionList {
         display: none;

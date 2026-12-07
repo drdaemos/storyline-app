@@ -6,15 +6,21 @@ the evals pass ``MECHANICS``.
 """
 
 from collections.abc import Callable, Mapping
+from types import MappingProxyType
 
 from pydantic_ai.models import Model
 
 from storyline.agent.reader import StoryReader
 from storyline.agent.reviewer import StoryReviewer
 from storyline.mechanics import CastMechanic, ClocksMechanic, Mechanic, OracleMechanic, PersonaMechanic, ReaderMechanic, ReviewMechanic, SealedMechanic
+from storyline.presets import BUNDLED_PRESETS, PresetCatalog
 
 
-def build_mechanics(*, review_model_resolver: Callable[[str], Model | str] | None = None) -> Mapping[str, Mechanic]:
+def build_mechanics(
+    *,
+    review_model_resolver: Callable[[str], Model | str] | None = None,
+    presets: PresetCatalog = BUNDLED_PRESETS,
+) -> Mapping[str, Mechanic]:
     """Return one instance of every mechanic by id; a new mechanic is added here.
 
     The reviewer resolves a story's mechanics against the registry it belongs to. ``review_model_resolver`` turns the
@@ -22,10 +28,11 @@ def build_mechanics(*, review_model_resolver: Callable[[str], Model | str] | Non
     Replaced in tests.
     """
     registry: dict[str, Mechanic] = {}
-    reviewer = StoryReviewer(registry, review_model_resolver)
+    view: Mapping[str, Mechanic] = MappingProxyType(registry)
+    reviewer = StoryReviewer(view, review_model_resolver, presets=presets)
     mechanics = (SealedMechanic(), PersonaMechanic(), CastMechanic(), ClocksMechanic(), OracleMechanic(), ReviewMechanic(reviewer), ReaderMechanic(StoryReader(review_model_resolver)))
     registry.update((mechanic.id, mechanic) for mechanic in mechanics)
-    return registry
+    return view
 
 
 MECHANICS: Mapping[str, Mechanic] = build_mechanics()

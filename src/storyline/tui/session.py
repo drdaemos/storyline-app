@@ -1,6 +1,5 @@
 """Interactive terminal interface for the writing agent."""
 
-import re
 import sys
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass
@@ -57,7 +56,6 @@ REACTION_WORDS: Mapping[str, ReactionKind] = {"liked": "liked", "like": "liked",
 STORY_HINT = "/story <name> opens a story · /new <name> [--as <kind>] creates one · /presets lists the kinds"
 SEALED_WARNING = "Spoilers ahead: sealed files hold what the writer keeps from you on purpose."
 NEW_USAGE = "Name the story: /new <name> [--as <preset id>]"
-NEW_ARGUMENT = re.compile(r"^(?P<name>.*?)(?:\s+|^)--as(?:\s+(?P<preset>\S+))?\s*$")
 
 
 @dataclass(frozen=True)
@@ -194,12 +192,14 @@ class StorylineTui(App[None]):
     # Slash commands
 
     async def _run_command(self, text: str) -> None:
-        name, _, argument = text.partition(" ")
+        parts = text.split(maxsplit=1)
+        name = parts[0].casefold()
+        argument = parts[1].strip() if len(parts) > 1 else ""
         command = self._commands.get(name)
         if command is None:
-            await self._message_log.add_message(MessageKind.ERROR, f"Unknown command: {name} · /help lists commands")
+            await self._message_log.add_message(MessageKind.ERROR, f"Unknown command: {parts[0]} · /help lists commands")
             return
-        await command.run(argument.strip())
+        await command.run(argument)
 
     async def _help_command(self, _: str) -> None:
         width = max(len(name) for name in self._commands)
@@ -257,12 +257,11 @@ class StorylineTui(App[None]):
         await self._message_log.add_message(MessageKind.SYSTEM, "\n".join([*lines, "", "/new <name> --as <preset id> creates a story of that kind"]))
 
     async def _new_command(self, argument: str) -> None:
-        match = NEW_ARGUMENT.match(argument)
-        name = match["name"].strip() if match else argument
-        preset_id = (match["preset"] if match else None) or DEFAULT_PRESET_ID
-        if not name or (match is not None and match["preset"] is None):
+        parsed = _parse_new_argument(argument)
+        if parsed is None:
             await self._message_log.add_message(MessageKind.ERROR, NEW_USAGE)
             return
+        name, preset_id = parsed
         try:
             setup = setup_for(self._config.presets.get(preset_id), MECHANICS)
         except PresetError as error:
@@ -541,6 +540,30 @@ class StorylineTui(App[None]):
         preset_id = room.snapshot().preset if room is not None else DEFAULT_PRESET_ID
         kind = "" if preset_id == DEFAULT_PRESET_ID else f" · {preset_id}"
         return f"> [{story_name}{kind} · {self._state.model_name}]"
+
+
+def _parse_new_argument(argument: str) -> tuple[str, str] | None:
+    """Parse ``<name> [--as <preset>]`` or ``--as <preset> <name>``; return None on malformed flags or empty name."""
+    stripped = argument.strip()
+    if not stripped:
+        return None
+    tokens = stripped.split()
+    as_indices = [index for index, token in enumerate(tokens) if token == "--as"]
+    if not as_indices:
+        return stripped, DEFAULT_PRESET_ID
+    if len(as_indices) > 1:
+        return None
+    flag = as_indices[0]
+    if flag + 1 >= len(tokens):
+        return None
+    preset_id = tokens[flag + 1]
+    if flag == 0:
+        name = " ".join(tokens[2:]).strip()
+    elif flag + 2 == len(tokens):
+        name = " ".join(tokens[:flag]).strip()
+    else:
+        return None
+    return (name, preset_id) if name else None
 
 
 def _is_sealed_filename(argument: str) -> bool:

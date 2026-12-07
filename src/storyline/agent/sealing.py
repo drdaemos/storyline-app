@@ -14,8 +14,13 @@ INVALID_JSON_KEY = "INVALID_JSON"
 
 def tool_call_is_sealed(tool_name: str, arguments: Mapping[str, object], mechanics: Sequence[Mechanic]) -> bool:
     """Whether a call reads or changes sealed content: a core lore tool on a ``sealed/`` file, or a call one of the mechanics seals."""
-    if tool_name in LORE_FILE_TOOL_NAMES and (_names_sealed_file(arguments.get("filename")) or _may_name_sealed_file(arguments.get(INVALID_JSON_KEY))):
-        return True
+    if tool_name in LORE_FILE_TOOL_NAMES:
+        if _names_sealed_file(arguments.get("filename")):
+            return True
+        if INVALID_JSON_KEY in arguments:
+            has_sealed_mechanic = any(mechanic.id == SEALED_DIRNAME for mechanic in mechanics)
+            if has_sealed_mechanic or _may_name_sealed_file(arguments.get(INVALID_JSON_KEY)):
+                return True
     return any(mechanic.seals(tool_name, arguments) for mechanic in mechanics)
 
 

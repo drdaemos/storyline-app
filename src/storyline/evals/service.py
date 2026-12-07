@@ -70,6 +70,8 @@ class EvalService:
 
     async def run(self, request: RunRequest, *, writer_model: Model | str, judge_model: Model | str | None) -> Path:
         """Play every requested scenario, check and judge the results, and return the summary file."""
+        if request.repeat < 1:
+            raise EvalError("repeat must be at least 1.")
         scenarios = load_scenarios(self._scenarios_dir, self._seeds_dir, request.scenario_names)
         if request.out_dir.exists() and any(request.out_dir.iterdir()):
             raise EvalError(f"Output directory is not empty: {request.out_dir}")
@@ -87,7 +89,7 @@ class EvalService:
         (request.out_dir / RUN_INFO_FILENAME).write_text(info.model_dump_json(indent=2), encoding="utf-8")
         (request.out_dir / INSTRUCTIONS_FILENAME).write_text(request.instructions, encoding="utf-8")
 
-        runner = ScenarioRunner(create_writer_agent(instructions=request.instructions), model=writer_model, seeds_dir=self._seeds_dir)
+        runner = ScenarioRunner(create_writer_agent(model=writer_model, instructions=request.instructions), model=writer_model, seeds_dir=self._seeds_dir)
         played: Counter[str] = Counter()
 
         async def play(scenario: Scenario) -> ScenarioRun:
@@ -117,6 +119,17 @@ class EvalService:
         if not shared:
             raise EvalError(f"{run_a} and {run_b} have no cases in common.")
 
+        comparable: list[str] = []
+        skipped: list[str] = []
+        for name in shared:
+            left, right = cases_a[name], cases_b[name]
+            if left.scenario != right.scenario:
+                skipped.append(f"{name} (scenario changed between runs)")
+            elif (not left.written_prose and not right.written_prose) or (not left.script.strip() and not right.script.strip()):
+                skipped.append(f"{name} (no new prose written)")
+            else:
+                comparable.append(name)
+
         judge = CraftJudge(judge_model)
         limit = asyncio.Semaphore(max_concurrency)
 
@@ -124,10 +137,10 @@ class EvalService:
             async with limit:
                 return await judge.compare(cases_a[name], cases_b[name])
 
-        results = await asyncio.gather(*(judge_pair(name) for name in shared))
+        results = await asyncio.gather(*(judge_pair(name) for name in comparable))
         unmatched = sorted(set(cases_a) ^ set(cases_b))
         out_file.parent.mkdir(parents=True, exist_ok=True)
-        out_file.write_text(render_comparison(run_a, run_b, results, unmatched), encoding="utf-8")
+        out_file.write_text(render_comparison(run_a, run_b, results, unmatched, skipped=skipped), encoding="utf-8")
         return out_file
 
 
@@ -149,7 +162,14 @@ def render_run_summary(info: RunInfo, report: EvaluationReport[Scenario, Scenari
     return "\n".join(lines) + "\n"
 
 
-def render_comparison(run_a: Path, run_b: Path, results: Sequence[PairwiseResult], unmatched: Sequence[str]) -> str:
+def render_comparison(
+    run_a: Path,
+    run_b: Path,
+    results: Sequence[PairwiseResult],
+    unmatched: Sequence[str],
+    *,
+    skipped: Sequence[str] = (),
+) -> str:
     """Markdown summary of pairwise outcomes per dimension, then each case's comparisons in both orders."""
     lines = [f"# Craft comparison: A = {run_a.name}, B = {run_b.name}", "", _describe_run("A", run_a), _describe_run("B", run_b), ""]
     lines += [
@@ -167,7 +187,9 @@ def render_comparison(run_a: Path, run_b: Path, results: Sequence[PairwiseResult
         for dimension, outcome in result.dimensions.items():
             lines.append(f"- **{dimension}: {outcome.outcome}**")
             lines.append(f"  - A shown first, chose {outcome.a_first.preference}: {outcome.a_first.comparison}")
-            lines.append(f"  - B shown first, chose {outcome.b_first.preference}: {outcome.b_first.comparison}")
+            lines.append(f"  - B shown first (labelled Story A in quote), chose {outcome.b_first.preference}: {outcome.b_first.comparison}")
+    if skipped:
+        lines += ["", f"Skipped cases: {', '.join(skipped)}"]
     if unmatched:
         lines += ["", f"Cases present in only one run: {', '.join(unmatched)}"]
     return "\n".join(lines) + "\n"

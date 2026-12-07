@@ -9,8 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
+from pydantic_ai.exceptions import UserError
 
-from storyline.agent import DEFAULT_MODEL_NAME, WRITER_INSTRUCTIONS, catalog_prompt_version, resolve_model
+from storyline.agent import DEFAULT_MODEL_NAME, WRITER_INSTRUCTIONS, ModelNameError, catalog_prompt_version, resolve_model, validate_model_name
 from storyline.evals import DEFAULT_JUDGE_MODEL_NAME, EvalError, EvalService, RunRequest, ScenarioError
 from storyline.observability import configure_tracing
 from storyline.presets import BUNDLED_PRESETS
@@ -101,29 +102,34 @@ def main(argv: Sequence[str] | None = None) -> None:
     if options.command == "serve":
         try:
             run_server(port=options.port, reload=options.reload, host=options.host, workspace=options.workspace, data_dir=options.data_dir)
-        except (WebConfigurationError, WorkspaceConfigurationError) as error:
+        except (WebConfigurationError, WorkspaceConfigurationError, ModelNameError, UserError) as error:
             parser.error(str(error))
     elif options.command == "eval":
         try:
             print(asyncio.run(_run_eval_command(options)))
-        except (EvalError, ScenarioError) as error:
+        except (EvalError, ScenarioError, ModelNameError, UserError, OSError) as error:
             parser.error(str(error))
     else:
         try:
+            validate_model_name(options.model)
             workspace = open_workspace(options.workspace)
-        except WorkspaceConfigurationError as error:
+            run_interactive_session(workspace=workspace, story_name=options.story, model_name=options.model)
+        except (WorkspaceConfigurationError, ModelNameError, UserError) as error:
             parser.error(str(error))
-        run_interactive_session(workspace=workspace, story_name=options.story, model_name=options.model)
 
 
 async def _run_eval_command(options: argparse.Namespace) -> str:
     """Run the requested eval subcommand and return its summary text."""
     if options.eval_command == "compare":
+        validate_model_name(options.judge_model)
         out_file = options.out or EVAL_RUNS_DIR / f"compare-{options.run_a.name}-vs-{options.run_b.name}.md"
         service = EvalService(scenarios_dir=EVALS_DIR / "scenarios", seeds_dir=EVALS_DIR / "seeds")
         summary = await service.compare(options.run_a, options.run_b, judge_model=resolve_model(options.judge_model), out_file=out_file)
         return summary.read_text(encoding="utf-8")
 
+    validate_model_name(options.model)
+    if not options.no_judge:
+        validate_model_name(options.judge_model)
     instructions = options.instructions.read_text(encoding="utf-8") if options.instructions else WRITER_INSTRUCTIONS
     timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     request = RunRequest(
@@ -143,7 +149,7 @@ async def _run_eval_command(options: argparse.Namespace) -> str:
 def _add_model_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--model",
-        default=os.getenv("STORYLINE_MODEL", DEFAULT_MODEL_NAME),
+        default=os.getenv("STORYLINE_MODEL", "").strip() or DEFAULT_MODEL_NAME,
         help="Model name in provider:model format (default: %(default)s).",
     )
 
@@ -151,7 +157,7 @@ def _add_model_option(parser: argparse.ArgumentParser) -> None:
 def _add_judge_options(parser: argparse.ArgumentParser, *, allow_skip: bool = True) -> None:
     parser.add_argument(
         "--judge-model",
-        default=os.getenv(JUDGE_MODEL_ENV_VAR, DEFAULT_JUDGE_MODEL_NAME),
+        default=os.getenv(JUDGE_MODEL_ENV_VAR, "").strip() or DEFAULT_JUDGE_MODEL_NAME,
         help=f"Judge model; use a different model family from the writer (default: ${JUDGE_MODEL_ENV_VAR} or %(default)s).",
     )
     if allow_skip:
@@ -159,9 +165,12 @@ def _add_judge_options(parser: argparse.ArgumentParser, *, allow_skip: bool = Tr
 
 
 def _with_default_command(argv: Sequence[str]) -> list[str]:
-    """Insert the default command unless one (or top-level help) was requested."""
+    """Insert the default command unless one (or top-level help or an unknown command) was requested."""
     arguments = list(argv)
-    if arguments and (arguments[0] in COMMAND_NAMES or arguments[0] in ("-h", "--help")):
+    if not arguments:
+        return [DEFAULT_COMMAND]
+    first = arguments[0]
+    if first in COMMAND_NAMES or first in ("-h", "--help") or not first.startswith("-"):
         return arguments
     return [DEFAULT_COMMAND, *arguments]
 

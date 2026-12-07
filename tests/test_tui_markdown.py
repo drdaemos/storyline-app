@@ -66,3 +66,17 @@ async def test_the_markdown_widget_shows_the_section_text() -> None:
         assert "Why lean" in shown
         assert "mostly chemistry" in shown
         assert "<details>" not in shown
+
+
+def test_details_open_multi_block_summary_and_inline_spacing() -> None:
+    html = _html("<details open><summary>Part one.\n\nPart two.</summary>Body text.</details>")
+
+    assert "<blockquote>" in html
+    assert "<strong>Part one.</strong>" in html
+    assert "<strong>Part two.</strong>" in html
+    assert "Body text." in html
+    assert "<details" not in html and "<summary" not in html
+
+    inline_html = _html("<details><summary>Heading</summary>Immediately after.</details>")
+    assert "Heading" in inline_html and "Immediately after." in inline_html
+    assert "HeadingImmediately" not in inline_html

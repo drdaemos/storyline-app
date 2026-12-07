@@ -1,6 +1,6 @@
 """Tests for keeping saved conversations actionable."""
 
-from pydantic_ai import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai import ModelRequest, ModelResponse, TextPart, ThinkingPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.messages import NativeToolCallPart, NativeToolReturnPart, RetryPromptPart, UserPromptPart
 
 from storyline.agent import actionable_history, without_last_turn
@@ -116,3 +116,32 @@ def test_histories_without_snapshots_remove_from_the_last_user_message() -> None
     assert removed is not None
     assert removed.history == history[:2]
     assert removed.prompt == "Two."
+
+
+def test_reused_tool_call_ids_are_paired_with_their_adjacent_request_only() -> None:
+    history = [
+        _prompt("Turn 1."),
+        ModelResponse(parts=[ToolCallPart(tool_name="list_lore", args={}, tool_call_id="call_1")]),
+        ModelRequest(parts=[ToolReturnPart(tool_name="list_lore", content="ok", tool_call_id="call_1")]),
+        ModelResponse(parts=[TextPart(content="Done 1.")]),
+        _prompt("Turn 2."),
+        ModelResponse(parts=[ToolCallPart(tool_name="read_lore", args={"filename": "a.md"}, tool_call_id="call_1")]),
+    ]
+
+    repaired = actionable_history(history)
+
+    assert repaired == history[:5]
+
+
+def test_orphaned_native_tool_return_and_thinking_only_response_are_dropped() -> None:
+    history = [
+        _prompt("Go."),
+        ModelResponse(parts=[ThinkingPart(content="Considering."), ToolCallPart(tool_name="list_lore", args={}, tool_call_id="c1")]),
+        ModelResponse(parts=[NativeToolReturnPart(tool_name="web_search", content="orphan", tool_call_id="missing"), TextPart(content="Kept.")]),
+    ]
+
+    repaired = actionable_history(history)
+
+    assert len(repaired) == 2
+    assert repaired[0] == history[0]
+    assert repaired[1].parts == [TextPart(content="Kept.")]

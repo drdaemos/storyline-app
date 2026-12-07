@@ -836,3 +836,93 @@ async def test_the_room_reads_the_script_and_lore_files(tmp_path) -> None:
     assert "INT. ROOM" in await room.read_script()
     assert [(lore.filename, lore.summary) for lore in await room.list_lore()] == [("city.md", "The city.")]
     assert "Buffalo." in await room.read_lore("city.md")
+
+
+@pytest.mark.asyncio
+async def test_entry_limit_must_be_positive(tmp_path) -> None:
+    with pytest.raises(ValueError, match="entry_limit"):
+        await StoryRoom.open(story=_story(tmp_path), agent=create_writer_agent(), entry_limit=0)
+
+
+@pytest.mark.asyncio
+async def test_removing_a_listener_twice_is_idempotent(tmp_path) -> None:
+    recorder = Recorder()
+    room = await _open_room(_story(tmp_path))
+    remove = room.add_listener(recorder)
+
+    remove()
+    remove()
+
+
+@pytest.mark.asyncio
+async def test_spawn_failure_rolls_back_busy_state_and_activity(tmp_path) -> None:
+    def failing_spawn(coroutine: Coroutine[None, None, None]) -> asyncio.Task[None]:
+        coroutine.close()
+        raise RuntimeError("loop closing")
+
+    recorder = Recorder()
+    room = await StoryRoom.open(story=_story(tmp_path), agent=create_writer_agent(), default_model_name=DEFAULT_MODEL, spawn=failing_spawn)
+    room.add_listener(recorder)
+
+    with pytest.raises(RuntimeError, match="loop closing"):
+        await room.send_prompt("Hello.")
+
+    assert not room.busy
+    assert room.snapshot().activity == "idle"
+    assert room.snapshot().queue == ()
+
+
+@pytest.mark.asyncio
+async def test_interrupting_during_a_tool_closes_pending_tool_call_and_cancels_queue(tmp_path) -> None:
+    tool_started = asyncio.Event()
+
+    async def slow_stream(_: list[ModelMessage], __: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
+        yield _tool_call("list_lore", call_id="c-hanging")
+
+    story = _story(tmp_path)
+    original_list = story.list_lore
+    calls = 0
+
+    async def hanging_list_lore():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return await original_list()
+        tool_started.set()
+        await asyncio.Event().wait()
+        return await original_list()
+
+    story.list_lore = hanging_list_lore  # type: ignore[method-assign]
+    recorder = Recorder()
+    room = await _open_room(story, _model(slow_stream), recorder=recorder)
+
+    await room.send_prompt("Check lore.")
+    await tool_started.wait()
+    await room.send_prompt("Follow up.")
+    room.interrupt()
+    await room.wait_until_idle()
+
+    finished_tools = recorder.of(ToolCallFinished)
+    assert any(event.tool_call_id == "c-hanging" and event.outcome == "interrupted" for event in finished_tools)
+    assert recorder.of(DraftRestored) == [DraftRestored(text="Follow up.")]
+    assert not room.busy
+    assert room.snapshot().activity == "idle"
+
+
+@pytest.mark.asyncio
+async def test_unexpected_exception_in_turn_runner_recovers_room_to_idle(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    story = _story(tmp_path)
+    recorder = Recorder()
+    room = await _open_room(story, _model(_say_done), recorder=recorder)
+
+    async def boom() -> object:
+        raise RuntimeError("disk vanished")
+
+    monkeypatch.setattr(story, "read_agenda", boom)
+    await room.send_prompt("Hello.")
+    await room.wait_until_idle()
+
+    assert not room.busy
+    assert room.snapshot().activity == "idle"
+    assert room.snapshot().queue == ()
+    assert any(event.outcome == "failed" for event in recorder.of(TurnFinished))

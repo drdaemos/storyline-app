@@ -680,3 +680,30 @@ async def test_undo_with_nothing_to_remove_says_so(tmp_path) -> None:
         await _submit(pilot, app, "/undo")
 
         assert any("Nothing to undo" in body for body in _bodies(app, MessageKind.SYSTEM))
+
+
+@pytest.mark.asyncio
+async def test_new_command_accepts_as_before_name_and_rejects_extra_tokens(tmp_path) -> None:
+    app = _build_app(tmp_path)
+
+    async with app.run_test() as pilot:
+        await _submit(pilot, app, "/new --as roleplay harbor")
+        assert app._state.story is not None and app._state.story.name == "harbor"
+        assert (await _story(tmp_path, "harbor").read_setup()).preset == "roleplay"
+
+        await _submit(pilot, app, "/new attic --as roleplay extra")
+        assert not (tmp_path / "attic").exists()
+        assert any("/new" in body for body in _bodies(app, MessageKind.ERROR))
+
+
+@pytest.mark.asyncio
+async def test_clearing_message_log_resets_unseen_away_state(tmp_path) -> None:
+    app = _build_app(tmp_path)
+
+    async with app.run_test() as pilot:
+        log = app.query_one(MessageLog)
+        log._reader_away = True
+        await log.clear()
+        await pilot.pause()
+
+        assert log._reader_away is False

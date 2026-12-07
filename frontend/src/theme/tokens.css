@@ -5,6 +5,7 @@
  */
 :root {
   color-scheme: dark;
+  --color-scheme-paper: light;
 
   /* Type */
   --font-manuscript: 'EB Garamond', Georgia, 'Times New Roman', serif;

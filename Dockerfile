@@ -24,7 +24,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --locked --no-dev --no-install-project
 
 COPY src/ ./src/
-RUN uv sync --locked --no-dev
+RUN uv sync --locked --no-dev && rm -f /usr/local/bin/uv
 
 COPY --from=frontend /app/static ./static
 
@@ -38,4 +38,4 @@ RUN mkdir -p /data/workspace
 
 # Railway sets PORT; 8000 is the local default.
 EXPOSE 8000
-CMD ["sh", "-c", "exec storyline serve --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "exec storyline serve --host 0.0.0.0 --port \"${PORT:-8000}\""]

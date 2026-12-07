@@ -70,6 +70,15 @@ describe('SseParser', () => {
     parser.feed('event: first\ndata: 1\n\n')
     expect(parser.feed('data: 2\n\n')).toEqual([{ event: 'message', data: '2' }])
   })
+
+  it('keeps CRLF intact across an empty chunk between CR and LF', () => {
+    const parser = new SseParser()
+    expect(parser.feed('event: a\r')).toEqual([])
+    expect(parser.feed('')).toEqual([])
+    expect(parser.feed('\ndata: 1\r')).toEqual([])
+    expect(parser.feed('')).toEqual([])
+    expect(parser.feed('\n\n')).toEqual([{ event: 'a', data: '1' }])
+  })
 })
 
 function recorder() {
@@ -360,6 +369,92 @@ describe('connectRoomStream', () => {
     stream.reconnect()
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(calls).toBe(1)
+  })
+
+  it('treats 422 as fatal without retrying', async () => {
+    const statuses: Array<[StreamStatus, string | undefined]> = []
+    let calls = 0
+    connectRoomStream(
+      'bad',
+      {
+        onSnapshot: () => undefined,
+        onEvent: () => undefined,
+        onStatus: (status, detail) => statuses.push([status, detail]),
+      },
+      {
+        fetchImpl: async () => {
+          calls++
+          return new Response(JSON.stringify({ detail: 'Invalid story name.' }), { status: 422 })
+        },
+        sleep: async () => undefined,
+      }
+    )
+    await vi.waitFor(() => expect(statuses.at(-1)).toEqual(['failed', 'Invalid story name.']))
+    expect(calls).toBe(1)
+  })
+
+  it('fails immediately on 401 without a token provider, and stops after bounded retries with one', async () => {
+    const noProviderStatuses: Array<[StreamStatus, string | undefined]> = []
+    let noProviderCalls = 0
+    connectRoomStream(
+      'tale',
+      {
+        onSnapshot: () => undefined,
+        onEvent: () => undefined,
+        onStatus: (status, detail) => noProviderStatuses.push([status, detail]),
+      },
+      {
+        fetchImpl: async () => {
+          noProviderCalls++
+          return new Response('', { status: 401 })
+        },
+        sleep: async () => undefined,
+      }
+    )
+    await vi.waitFor(() => expect(noProviderStatuses.at(-1)).toEqual(['failed', 'You are signed out.']))
+    expect(noProviderCalls).toBe(1)
+
+    setTokenProvider(async () => 'expired')
+    const providerStatuses: Array<[StreamStatus, string | undefined]> = []
+    let providerCalls = 0
+    connectRoomStream(
+      'tale',
+      {
+        onSnapshot: () => undefined,
+        onEvent: () => undefined,
+        onStatus: (status, detail) => providerStatuses.push([status, detail]),
+      },
+      {
+        fetchImpl: async () => {
+          providerCalls++
+          return new Response('', { status: 401 })
+        },
+        sleep: async () => undefined,
+      }
+    )
+    await vi.waitFor(() => expect(providerStatuses.at(-1)).toEqual(['failed', 'You are signed out.']))
+    expect(providerCalls).toBe(3)
+  })
+
+  it('suppresses late status callbacks once closed', async () => {
+    const statuses: StreamStatus[] = []
+    let resolveFetch!: (response: Response) => void
+    const stream = connectRoomStream(
+      'tale',
+      {
+        onSnapshot: () => undefined,
+        onEvent: () => undefined,
+        onStatus: (status) => statuses.push(status),
+      },
+      {
+        fetchImpl: () => new Promise<Response>((resolve) => (resolveFetch = resolve)),
+      }
+    )
+    await vi.waitFor(() => expect(resolveFetch).toBeDefined())
+    stream.close()
+    resolveFetch(new Response(JSON.stringify({ detail: 'No such story.' }), { status: 404 }))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(statuses).toEqual(['connecting'])
   })
 })
 

@@ -12,18 +12,21 @@ REPLACE_BACKOFF_SECONDS = 0.02
 def atomic_write(path: Path, data: bytes) -> None:
     """Write through a sibling temp file so a crash never leaves a truncated file behind."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False) as file:
-        file.write(data)
-        file.flush()
-        os.fsync(file.fileno())
+    tmp_path: Path | None = None
     try:
-        _replace_with_retry(file.name, path)
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False) as file:
+            tmp_path = Path(file.name)
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        replace_with_retry(tmp_path, path)
     except BaseException:
-        Path(file.name).unlink(missing_ok=True)
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
         raise
 
 
-def _replace_with_retry(source: str, destination: Path) -> None:
+def replace_with_retry(source: str | Path, destination: Path) -> None:
     """Rename over the destination, retrying briefly while another process holds it open.
 
     On Windows a rename onto a file that someone else has open (an indexer, antivirus, an editor) fails with

@@ -19,7 +19,7 @@ function mountBook() {
   const files = scope.run(() =>
     useStoryFiles({ story: ref('tale'), activity: ref('idle'), scriptRevision: ref(1), loreRevision: ref(1) })
   )!
-  return mount(BookPane, { props: { files, activity: 'idle' } })
+  return mount(BookPane, { props: { files, working: false } })
 }
 
 beforeEach(() => {
