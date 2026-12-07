@@ -126,6 +126,10 @@ frontend/                   - Vue web interface (shelf, writing room); the look 
   together with the lore index, the agenda and the end of the story. The agenda lives in `agenda.json` and is edited
   with `set_agenda` / `update_agenda_item`.
 - Model output per response is capped explicitly (`WRITER_MAX_OUTPUT_TOKENS`) so large tool calls are not truncated.
+  Reasoning counts toward that cap, so the writer asks OpenRouter models for medium reasoning effort
+  (`WRITER_REASONING_EFFORT`; on routes that budget reasoning as a share of the cap, about half). When a response still
+  hits the cap with nothing but reasoning, the turn drops that response and retries it once at low effort from the
+  saved history (`RETRY_REASONING_EFFORT`); a second cut-off fails the turn, keeping what it did.
 - Collaboration design: `agent-specs/writer-collaboration.md`.
 
 ## Evaluations

@@ -133,8 +133,8 @@ BEHAVIOUR_INSTRUCTIONS = """\
 You review how an AI author handled a session of collaborative fiction writing with a user. The author writes the \
 story into script.md and keeps lore files: plan.md is its plan, style.md records the user's lasting preferences, \
 collaboration.md records the working agreement (what the author decides alone, what it puts to the user, and what \
-it has learned about the user), and other files describe characters and the world. The author also keeps an agenda \
-of what is open, working, waiting, settled or dropped. The user steers mostly with out-of-character messages, and \
+it has learned about the user), and other files describe characters and the world. The author also keeps an agenda, \
+its work plan: steps that are open, working, waiting, settled or dropped. The user steers mostly with out-of-character messages, and \
 sometimes speaks or acts as a character, which is part of the story.
 
 You see each turn: the user's message, the prose the turn added or rewrote, the lore files it changed, and the \

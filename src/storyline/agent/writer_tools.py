@@ -225,25 +225,25 @@ def mechanic_toolset(registry: Mapping[str, Mechanic]) -> FunctionToolset[Story]
 class AgendaItemInput(BaseModel):
     """One agenda item as the model writes it."""
 
-    title: str = Field(min_length=1, description="What is to be worked out or written, in a few words, e.g. 'The city'.")
+    title: str = Field(min_length=1, description="One step of your work, small enough for a few tool calls, e.g. 'Write scene 3, first half'.")
     id: str | None = Field(default=None, description="Keep the id of an existing item when restructuring the list; omit for a new item.")
     status: AgendaStatus = Field(default="open", description="open, working, waiting, settled or dropped.")
-    outcome: str = Field(default="", description="The decision in a few words. Required once the item is settled.")
+    outcome: str = Field(default="", description="What came of the step in a few words. Required once the item is settled.")
 
 
 @WRITER_TOOLSET.tool
 async def set_agenda(ctx: RunContext[Story], items: list[AgendaItemInput]) -> str:
-    """Replace the whole agenda: the ordered list of things to work through with the user, shown to them at all times.
+    """Replace the whole agenda: your work plan, the ordered steps you will take, shown to the user at all times.
 
     Use it to draw up the agenda, or to restructure it (add, remove, reorder or split items). For a status change on one
     item use update_agenda_item. When restructuring, pass the id of every item you keep so its history is preserved;
     items without an id are new.
 
-    Statuses: open = not started; working = you are on it this turn; waiting = put to the user, waiting for their
-    decision; settled = decided, with the decision in outcome (required); dropped = no longer needed.
+    Statuses: open = not started; working = you are on it now; waiting = put to the user, waiting for their answer;
+    settled = done, with what came of it in outcome (required); dropped = no longer needed.
 
     Args:
-        items: The complete agenda in order. Early items are decisions and research; once writing starts they become scenes.
+        items: The complete agenda in order: the next steps, each small enough for a few tool calls, plus those settled recently.
     """
     try:
         agenda = replace_agenda([_agenda_item(item) for item in items])
@@ -263,14 +263,14 @@ async def update_agenda_item(
 ) -> str:
     """Change one agenda item; fields you leave out stay as they are. Returns the whole agenda with ids.
 
-    Statuses: open = not started; working = you are on it this turn; waiting = put to the user, waiting for their
-    decision; settled = decided, with the decision in outcome; dropped = no longer needed. Settling an item requires an
-    outcome: the decision in a few words, e.g. 'Buffalo, 1970s'.
+    Statuses: open = not started; working = you are on it now; waiting = put to the user, waiting for their answer;
+    settled = done, with what came of it in outcome; dropped = no longer needed. Settling an item requires an outcome
+    in a few words, e.g. 'Pitched: memory-heist crew' or 'Scene 3 part 1 written'.
 
     Args:
         item_id: The id shown in the agenda, e.g. '3f2a9c1d'.
         status: The new status.
-        outcome: The decision in a few words. Required when settling.
+        outcome: What came of the step in a few words. Required when settling.
         title: A reworded title.
     """
     try:

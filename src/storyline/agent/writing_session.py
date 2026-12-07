@@ -13,9 +13,10 @@ from typing import Self
 from uuid import uuid4
 
 from pydantic_ai import Agent, AgentRun
-from pydantic_ai.exceptions import RunCancelled, UserError
-from pydantic_ai.messages import AgentStreamEvent, EnqueuedMessagesEvent, HandleResponseEvent, ModelMessage, ModelRequest, UserPromptPart
+from pydantic_ai.exceptions import RunCancelled, UnexpectedModelBehavior, UserError
+from pydantic_ai.messages import AgentStreamEvent, EnqueuedMessagesEvent, HandleResponseEvent, ModelMessage, ModelRequest, ModelResponse, UserPromptPart
 from pydantic_ai.models import Model
+from pydantic_ai.models.openrouter import OpenRouterModelSettings
 from pydantic_ai.usage import RunUsage
 
 from storyline.agent.assembly import RunAssembly, assemble
@@ -27,6 +28,20 @@ from storyline.agent.writer_tools import mechanic_toolset
 from storyline.mechanics import Mechanic, MechanicError, resolve_mechanics
 from storyline.presets import BUNDLED_PRESETS, PresetCatalog, PresetError
 from storyline.workspace import ConversationHistoryError, Story, StorySetup, StorySetupError
+
+RETRY_REASONING_EFFORT = "low"
+"""Reasoning effort for the one retry of a response that spent the whole output cap reasoning."""
+_REASONING_CUT_OFF = "Model token limit"
+"""How Pydantic AI's error starts when a response hit the output cap before it produced anything but reasoning."""
+
+
+def _reasoning_cut_off(error: UnexpectedModelBehavior) -> bool:
+    return error.message.startswith(_REASONING_CUT_OFF)
+
+
+def _without_cut_off_response(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """Drop the reasoning-only response at the end, so the history ends on the request the retry answers."""
+    return messages[:-1] if messages and isinstance(messages[-1], ModelResponse) else messages
 
 
 @dataclass(frozen=True)
@@ -194,41 +209,64 @@ class WritingTurn:
             if self._cancel_requested:
                 self._outcome = TurnOutcome.INTERRUPTED
                 return
-            try:
-                async with self._agent.iter(
-                    prompt,
-                    deps=self._story,
-                    message_history=previous,
-                    model=model,
-                    instructions=setup.assembly.instructions,
-                    capabilities=list(setup.assembly.capabilities),
-                    toolsets=[mechanic_toolset(self._registry), *setup.assembly.toolsets],
-                ) as run:
-                    self._run = run
+            user_prompt: list[str] | None = prompt
+            history = previous
+            settings: OpenRouterModelSettings | None = None
+            usage = RunUsage()
+            while True:
+                try:
+                    try:
+                        async with self._agent.iter(
+                            user_prompt,
+                            deps=self._story,
+                            message_history=history,
+                            model=model,
+                            model_settings=settings,
+                            instructions=setup.assembly.instructions,
+                            capabilities=list(setup.assembly.capabilities),
+                            toolsets=[mechanic_toolset(self._registry), *setup.assembly.toolsets],
+                        ) as run:
+                            self._run = run
+                            for enqueued in self._enqueued:
+                                self._hand_over(enqueued)
+                            if self._cancel_requested:
+                                run.cancel()
+                            seen_model_request = False
+                            async for node in run:
+                                if Agent.is_model_request_node(node):
+                                    if seen_model_request:
+                                        await self._history.save([*run.all_messages(), node.request])
+                                    seen_model_request = True
+                                if Agent.is_model_request_node(node) or Agent.is_call_tools_node(node):
+                                    if stream:
+                                        async with node.stream(run.ctx) as events:
+                                            async for event in events:
+                                                yield self._translate(event)
+                    finally:
+                        self._run = None
+                    break
+                except UnexpectedModelBehavior as error:
+                    # A response that spent the whole output cap reasoning produced nothing to keep. Rather than fail the
+                    # turn, so the user resends and the same thing happens again, retry that one response once with less
+                    # reasoning, from what the turn has saved so far.
+                    if settings is not None or run is None or not _reasoning_cut_off(error):
+                        raise
+                    usage.incr(run.usage)
+                    history = _without_cut_off_response(run.all_messages())
+                    await self._history.save(history)
+                    user_prompt = None
+                    settings = OpenRouterModelSettings(openrouter_reasoning={"effort": RETRY_REASONING_EFFORT})
                     for enqueued in self._enqueued:
-                        self._hand_over(enqueued)
-                    if self._cancel_requested:
-                        run.cancel()
-                    seen_model_request = False
-                    async for node in run:
-                        if Agent.is_model_request_node(node):
-                            if seen_model_request:
-                                await self._history.save([*run.all_messages(), node.request])
-                            seen_model_request = True
-                        if Agent.is_model_request_node(node) or Agent.is_call_tools_node(node):
-                            if stream:
-                                async with node.stream(run.ctx) as events:
-                                    async for event in events:
-                                        yield self._translate(event)
-            finally:
-                self._run = None
+                        if not enqueued.delivered:
+                            enqueued.delivery_id = None
             all_messages = run.all_messages()
             await self._history.save(all_messages)
             self._reply = run.result.output if run.result is not None else ""
-            self._new_messages = run.new_messages()
+            self._new_messages = run.new_messages() if user_prompt is not None else self._history.messages[len(previous) :]
             if not stream:
                 self._mark_delivered_from_messages(self._new_messages)
-            self._usage = run.usage
+            usage.incr(run.usage)
+            self._usage = usage
             self._outcome = TurnOutcome.COMPLETED
         except RunCancelled as error:
             messages = error.all_messages()
