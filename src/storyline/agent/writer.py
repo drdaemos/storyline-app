@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic_ai import Agent
 from pydantic_ai.capabilities import WebSearch
-from pydantic_ai.settings import ModelSettings
+from pydantic_ai.models.openrouter import OpenRouterModelSettings
 
 from storyline.agent.models import resolve_model
 from storyline.agent.writer_tools import WRITER_TOOLSET
@@ -20,6 +20,9 @@ WRITER_INSTRUCTIONS = WRITER_PROMPT_PATH.read_text(encoding="utf-8")
 WRITER_SKILLS_PATH = Path(__file__).with_name("skills")
 WRITER_MAX_OUTPUT_TOKENS = 16_000
 """Output cap per model response, explicit so a large tool call is not cut off mid-JSON by a provider default."""
+WRITER_REASONING_EFFORT = "medium"
+"""Reasoning effort asked of OpenRouter models. Reasoning counts toward the output cap; on routes that budget reasoning
+as a share of the cap, medium keeps it to about half, so the answer still fits."""
 
 
 def prompt_version(instructions: str) -> str:
@@ -56,5 +59,5 @@ def create_writer_agent(*, model_name: str = DEFAULT_MODEL_NAME, instructions: s
         instructions=instructions,
         toolsets=[WRITER_TOOLSET],
         capabilities=[WebSearch()],
-        model_settings=ModelSettings(max_tokens=WRITER_MAX_OUTPUT_TOKENS),
+        model_settings=OpenRouterModelSettings(max_tokens=WRITER_MAX_OUTPUT_TOKENS, openrouter_reasoning={"effort": WRITER_REASONING_EFFORT}),
     )

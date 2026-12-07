@@ -4,11 +4,12 @@ import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
-from pydantic_ai import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai import ModelRequest, ModelResponse, TextPart, ThinkingPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.messages import ModelMessage, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
 from storyline.agent import ModelNameError, PromptDelivered, TurnOutcome, WritingSession, WritingTurn, create_writer_agent, visible_prompt_text
+from storyline.agent.writing_session import RETRY_REASONING_EFFORT
 from storyline.registry import MECHANICS
 from storyline.workspace.file_story import CONVERSATION_HISTORY_FILENAME, FileStory
 
@@ -330,3 +331,60 @@ async def test_undoing_the_last_turn_saves_the_shorter_conversation_and_returns_
 
     assert await session.undo_last_turn() == "First."
     assert await session.undo_last_turn() is None
+
+
+# A response that spends the whole output cap reasoning
+
+
+def _reasons_past_the_cap(*, cut_offs: int, efforts: list[str | None]):
+    """A model that calls a tool, then answers with reasoning cut off by the cap ``cut_offs`` times, then says done."""
+    responses = 0
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal responses
+        responses += 1
+        efforts.append((info.model_settings or {}).get("openrouter_reasoning", {}).get("effort"))
+        if responses == 1:
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_lore", args={}, tool_call_id="c1")])
+        if responses <= 1 + cut_offs:
+            return ModelResponse(parts=[ThinkingPart(content="Let me think. " * 50)], finish_reason="length")
+        return ModelResponse(parts=[TextPart(content="Done.")])
+
+    return FunctionModel(respond)
+
+
+@pytest.mark.asyncio
+async def test_a_response_cut_off_while_reasoning_is_retried_once_with_less_reasoning(tmp_path) -> None:
+    story = _story(tmp_path)
+    agent = create_writer_agent()
+    session = await WritingSession.open(story=story, agent=agent, default_model_name=DEFAULT_MODEL, registry=MECHANICS)
+    efforts: list[str | None] = []
+
+    with agent.override(model=_reasons_past_the_cap(cut_offs=1, efforts=efforts)):
+        turn = session.turn("Write the next scene.")
+        await turn.run()
+
+    saved = await story.read_message_history()
+    assert turn.outcome is TurnOutcome.COMPLETED and turn.reply == "Done."
+    assert efforts[-1] == RETRY_REASONING_EFFORT and efforts[0] != RETRY_REASONING_EFFORT
+    assert _user_prompts(saved) == ["Write the next scene."]
+    assert _is_actionable(saved)
+    assert not any(isinstance(message, ModelResponse) and all(isinstance(part, ThinkingPart) for part in message.parts) for message in saved)
+    assert turn.usage.requests == 3
+
+
+@pytest.mark.asyncio
+async def test_a_second_cut_off_fails_the_turn_and_keeps_what_it_did(tmp_path) -> None:
+    story = _story(tmp_path)
+    agent = create_writer_agent()
+    session = await WritingSession.open(story=story, agent=agent, default_model_name=DEFAULT_MODEL, registry=MECHANICS)
+    efforts: list[str | None] = []
+
+    with agent.override(model=_reasons_past_the_cap(cut_offs=2, efforts=efforts)):
+        turn = session.turn("Write the next scene.")
+        await turn.run()
+
+    saved = await story.read_message_history()
+    assert turn.outcome is TurnOutcome.FAILED
+    assert len(efforts) == 3
+    assert any(isinstance(part, ToolReturnPart) for message in saved if isinstance(message, ModelRequest) for part in message.parts)
