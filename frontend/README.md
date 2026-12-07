@@ -22,14 +22,25 @@ Sign-in uses Clerk only when `VITE_CLERK_PUBLISHABLE_KEY` is set (see `.env.defa
 ```
 src/
   protocol/   protocol.json (generated), types.ts, parity.test.ts
-  api/        client.ts (one function per operation), sse.ts (stream parser, reconnecting stream), auth.ts
-  room/       roomState.ts (state + reducers, pure), useRoom.ts, useStoryFiles.ts, format.ts
+  api/        client.ts (one function per operation), sse.ts (stream parser, reconnecting stream), connectivity.ts, auth.ts
+  room/       roomState.ts (state + reducers, pure), useRoom.ts, delivery.ts, useStoryFiles.ts, format.ts
   markdown/   Markdown rendering (HTML disabled), fresh ink, lore header stripping
   components/ the room's parts; they read room state and call the client, with no protocol logic
   views/      ShelfView (/), RoomView (/stories/:name)
   auth/       Clerk gate, token bridge, sign-in screen
   theme/      the look, and nothing else does
 ```
+
+## Staying connected on a phone
+
+A phone freezes background pages and drops connections without telling them. The room is built for that:
+
+- The event stream counts a connection that has said nothing for 25 seconds as dead and opens a new one (the server sends a keepalive every 10). The new connection's snapshot brings the room up to date.
+- Coming back online reconnects at once; coming back to the page reconnects when the stream has been quiet.
+- A sent prompt shows in the log at once, marked "Sending…", "Not sent yet. Trying again…" or "Sent", until the room shows it. It is retried with no limit while the network or the server is down, under one id, so the server takes it once. It goes back to the input only when the server refuses it.
+- A prompt the server took that the stream has not shown within a few seconds means the stream is stale: the room reconnects.
+
+`room/useRoom.test.ts` runs these cases against a fake server.
 
 ## The protocol
 

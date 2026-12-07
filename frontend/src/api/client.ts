@@ -14,6 +14,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Failures a retry may fix: no answer, a timeout, or a server or proxy that is down for a moment. */
+const TRANSIENT_STATUSES = new Set([0, 408, 429, 500, 502, 503, 504])
+
+export function isTransientError(error: unknown): boolean {
+  return error instanceof ApiError && TRANSIENT_STATUSES.has(error.status)
+}
+
 export function describeError(error: unknown): string {
   if (error instanceof Error) return error.message
   return 'Something went wrong.'
@@ -40,20 +47,48 @@ function detailOf(body: unknown, status: number): string {
   return `The server answered ${status}.`
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export interface RequestOptions {
+  /** Give up on an answer after this many milliseconds; a phone that lost its network may otherwise wait for minutes. */
+  timeout?: number
+}
+
+async function request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', ...(await authHeaders()) }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  let response: Response
+  const controller = new AbortController()
+  let timedOut = false
+  const timer =
+    options.timeout === undefined
+      ? undefined
+      : setTimeout(() => {
+          timedOut = true
+          controller.abort()
+        }, options.timeout)
   try {
-    response = await fetch(path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  } catch {
-    throw new ApiError(0, 'Could not reach the server.')
+    let response: Response
+    try {
+      response = await fetch(path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal,
+      })
+    } catch {
+      throw new ApiError(0, timedOut ? 'The server did not answer in time.' : 'Could not reach the server.')
+    }
+    return await readResponse<T>(response, () => timedOut)
+  } finally {
+    clearTimeout(timer)
   }
-  const text = await response.text()
+}
+
+async function readResponse<T>(response: Response, timedOut: () => boolean): Promise<T> {
+  let text: string
+  try {
+    text = await response.text()
+  } catch {
+    throw new ApiError(0, timedOut() ? 'The server did not answer in time.' : 'The connection dropped.')
+  }
   let parsed: unknown
   if (text) {
     try {
@@ -86,8 +121,16 @@ export function openStory(
   return connectRoomStream(story, handlers, options)
 }
 
-export async function sendPrompt(story: string, text: string): Promise<void> {
-  await request('POST', storyPath(story, '/prompts'), { text })
+/** How long a prompt may wait for the server's answer before it is tried again. */
+export const PROMPT_TIMEOUT = 15_000
+
+/**
+ * Send a prompt. `promptId` names it across retries: the server takes a prompt with an id it has
+ * already taken only once, so sending again after a lost answer never doubles it.
+ */
+export async function sendPrompt(story: string, text: string, promptId?: string): Promise<void> {
+  const body = promptId === undefined ? { text } : { text, prompt_id: promptId }
+  await request('POST', storyPath(story, '/prompts'), body, { timeout: PROMPT_TIMEOUT })
 }
 
 export async function interrupt(story: string): Promise<void> {

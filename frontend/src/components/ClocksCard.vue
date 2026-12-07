@@ -144,8 +144,12 @@ function isFull(clock: ClockView): boolean {
 
 @media (max-width: 760px) {
   .clocks {
-    max-height: 25%;
-    padding: 0.7rem 0.9rem 0.4rem;
+    max-height: 30%;
+    padding: 0.55rem 0.9rem 0.35rem;
+  }
+
+  .clocks__pin {
+    display: none;
   }
 
   .clock {

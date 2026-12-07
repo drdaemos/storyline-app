@@ -4,6 +4,7 @@ from storyline.agent import ModelNameError
 from storyline.presets import BUNDLED_PRESETS, DEFAULT_PRESET_ID, PresetCatalog, PresetError, setup_for
 from storyline.registry import MECHANICS
 from storyline.web.errors import InvalidRequestError, LoreFileNotFoundError
+from storyline.web.recent_keys import RecentKeys
 from storyline.web.room_host import RoomHost, RoomSubscription
 from storyline.web.schemas import LoreList, LoreSummary, PresetInfo, PresetList, StoryList
 from storyline.web.user_workspaces import UserWorkspaces
@@ -17,6 +18,7 @@ class StoryService:
         self._workspaces = workspaces
         self._rooms = rooms
         self._presets = presets
+        self._prompt_ids: RecentKeys[tuple[str, str, str]] = RecentKeys()
 
     def list_presets(self) -> PresetList:
         return PresetList(presets=[PresetInfo(id=preset.id, title=preset.title, description=preset.description) for preset in self._presets.summaries()])
@@ -42,11 +44,20 @@ class StoryService:
     async def open_story(self, user_id: str, story: str) -> RoomSubscription:
         return await self._rooms.subscribe(user_id, story)
 
-    async def send_prompt(self, user_id: str, story: str, text: str) -> None:
+    async def send_prompt(self, user_id: str, story: str, text: str, prompt_id: str | None = None) -> None:
+        """Send a prompt; one that carries the id of a prompt this story already took is not sent again."""
         if not text.strip():
             raise InvalidRequestError("The prompt is empty.")
-        async with self._rooms.use(user_id, story) as room:
-            await room.send_prompt(text)
+        key = (user_id, story, prompt_id) if prompt_id is not None else None
+        if key is not None and not self._prompt_ids.claim(key):
+            return
+        try:
+            async with self._rooms.use(user_id, story) as room:
+                await room.send_prompt(text)
+        except BaseException:
+            if key is not None:
+                self._prompt_ids.release(key)
+            raise
 
     async def interrupt(self, user_id: str, story: str) -> None:
         async with self._rooms.use(user_id, story) as room:

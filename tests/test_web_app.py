@@ -108,6 +108,54 @@ async def test_sending_a_prompt_is_accepted_and_the_turn_runs_to_completion_with
 
 
 @pytest.mark.asyncio
+async def test_a_retried_prompt_with_the_same_id_is_taken_once(tmp_path) -> None:
+    writer = ScriptedWriter("Reply.")
+    app = local_app(tmp_path, model=writer.model)
+    async with http_client(app) as client:
+        await _create(client, "harbor")
+        first = await client.post("/api/stories/harbor/prompts", json={"text": "Begin.", "prompt_id": "p-1"})
+        retry = await client.post("/api/stories/harbor/prompts", json={"text": "Begin.", "prompt_id": "p-1"})
+        await rooms_of(app).wait_until_idle()
+        retry_after_the_turn = await client.post("/api/stories/harbor/prompts", json={"text": "Begin.", "prompt_id": "p-1"})
+        await rooms_of(app).wait_until_idle()
+        history = await (await _workspace(tmp_path).open_story(name="harbor")).read_message_history()
+
+    assert [response.status_code for response in (first, retry, retry_after_the_turn)] == [202, 202, 202]
+    assert writer.requests == 1
+    assert len(history) == 2
+
+
+@pytest.mark.asyncio
+async def test_prompts_with_different_ids_or_none_are_each_taken(tmp_path) -> None:
+    writer = ScriptedWriter("Reply.")
+    app = local_app(tmp_path, model=writer.model)
+    async with http_client(app) as client:
+        await _create(client, "harbor")
+        for body in ({"text": "One.", "prompt_id": "p-1"}, {"text": "Two.", "prompt_id": "p-2"}, {"text": "Three."}, {"text": "Three."}):
+            await client.post("/api/stories/harbor/prompts", json=body)
+            await rooms_of(app).wait_until_idle()
+
+    assert writer.requests == 4
+
+
+@pytest.mark.asyncio
+async def test_a_prompt_id_that_failed_can_be_sent_again(tmp_path) -> None:
+    writer = ScriptedWriter("Reply.")
+    app = local_app(tmp_path, model=writer.model)
+    async with http_client(app) as client:
+        missing = await client.post("/api/stories/harbor/prompts", json={"text": "Begin.", "prompt_id": "p-1"})
+        await _create(client, "harbor")
+        sent = await client.post("/api/stories/harbor/prompts", json={"text": "Begin.", "prompt_id": "p-1"})
+        await rooms_of(app).wait_until_idle()
+        too_long = await client.post("/api/stories/harbor/prompts", json={"text": "Begin.", "prompt_id": "x" * 65})
+
+    assert missing.status_code == 404
+    assert sent.status_code == 202
+    assert writer.requests == 1
+    assert too_long.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_prompt_errors(tmp_path) -> None:
     async with http_client(local_app(tmp_path)) as client:
         await _create(client, "harbor")

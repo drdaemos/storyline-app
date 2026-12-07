@@ -3,15 +3,28 @@ import { nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useDismiss } from './useDismiss'
 
+export interface PanelToggle {
+  id: string
+  label: string
+  shown: boolean
+  /** Something in the panel wants the user's attention, e.g. an agenda item waiting on them. */
+  flag: string | null
+}
+
 const props = defineProps<{
   story: string
   modelName: string
   /** Undo and clear need the writer to be idle. */
   working: boolean
+  /** Said beside the model while the room is not connected, e.g. "Reconnecting…"; empty otherwise. */
+  connectionNote: string
+  /** The panels the user can show and hide; only those with something in them. */
+  panels: readonly PanelToggle[]
 }>()
 
 const emit = defineEmits<{
   'change-model': [name: string]
+  'toggle-panel': [id: string]
   undo: []
   clear: []
 }>()
@@ -64,72 +77,96 @@ function clear(): void {
     <RouterLink to="/" class="header__back">
       <span aria-hidden="true">‹</span><span class="header__back-words">The shelf</span>
     </RouterLink>
-    <h1 class="header__title">{{ story }}</h1>
 
-    <div ref="modelRoot" class="popover-anchor">
-      <button
-        ref="modelButton"
-        type="button"
-        class="header__model"
-        :aria-expanded="modelOpen"
-        aria-controls="model-popover"
-        :title="`Model: ${modelName}. Change it.`"
-        @click="modelOpen = !modelOpen"
-      >
-        <span class="sr-only">Model: </span>{{ modelName || 'model' }}
-      </button>
-      <form v-if="modelOpen" id="model-popover" class="popover on-paper" @submit.prevent="saveModel">
-        <label class="popover__label" for="model-name">Model name</label>
-        <input
-          id="model-name"
-          ref="modelField"
-          v-model="modelDraft"
-          class="popover__input"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <p class="popover__note">A turn that is running finishes on the previous model.</p>
-        <div class="popover__actions">
-          <button type="button" class="popover__button" @click="modelOpen = false">Cancel</button>
-          <button type="submit" class="popover__button popover__button--primary">Use this model</button>
+    <div class="header__name">
+      <h1 class="header__title">{{ story }}</h1>
+      <div class="header__line">
+        <div ref="modelRoot" class="popover-anchor header__model-anchor">
+          <button
+            ref="modelButton"
+            type="button"
+            class="header__model"
+            :aria-expanded="modelOpen"
+            aria-controls="model-popover"
+            :title="`Model: ${modelName}. Change it.`"
+            @click="modelOpen = !modelOpen"
+          >
+            <span class="sr-only">Model: </span>{{ modelName || 'model' }}
+          </button>
+          <form v-if="modelOpen" id="model-popover" class="popover on-paper" @submit.prevent="saveModel">
+            <label class="popover__label" for="model-name">Model name</label>
+            <input
+              id="model-name"
+              ref="modelField"
+              v-model="modelDraft"
+              class="popover__input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <p class="popover__note">A turn that is running finishes on the previous model.</p>
+            <div class="popover__actions">
+              <button type="button" class="popover__button" @click="modelOpen = false">Cancel</button>
+              <button type="submit" class="popover__button popover__button--primary">Use this model</button>
+            </div>
+          </form>
         </div>
-      </form>
+        <span class="header__connection" role="status">{{ connectionNote }}</span>
+      </div>
     </div>
 
-    <div ref="menuRoot" class="popover-anchor">
+    <div class="header__tools">
       <button
-        ref="menuButton"
+        v-for="panel in panels"
+        :key="panel.id"
         type="button"
-        class="header__more"
-        aria-label="More actions"
-        :aria-expanded="menuOpen"
-        aria-controls="more-popover"
-        @click="menuOpen = !menuOpen"
+        class="header__toggle"
+        :data-panel="panel.id"
+        :aria-pressed="panel.shown"
+        :title="`${panel.shown ? 'Hide' : 'Show'} ${panel.label.toLowerCase()}`"
+        @click="emit('toggle-panel', panel.id)"
       >
-        <span aria-hidden="true">⋯</span>
-      </button>
-      <div v-if="menuOpen" id="more-popover" class="popover popover--menu on-paper">
-        <template v-if="!confirmingClear">
-          <button type="button" class="menu-item" :disabled="working" @click="undo">
-            Undo last exchange
-          </button>
-          <button type="button" class="menu-item" :disabled="working" @click="confirmingClear = true">
-            Clear conversation
-          </button>
-          <p v-if="working" class="popover__note">These wait until the writer is done.</p>
+        {{ panel.label }}
+        <template v-if="panel.flag">
+          <span class="header__flag" aria-hidden="true"></span>
+          <span class="sr-only">, {{ panel.flag }}</span>
         </template>
-        <template v-else>
-          <p class="popover__note popover__note--strong" role="alert">
-            Clear the whole conversation? The story's files stay.
-          </p>
-          <div class="popover__actions">
-            <button type="button" class="popover__button" @click="confirmingClear = false">Keep it</button>
-            <button type="button" class="popover__button popover__button--danger" @click="clear">
+      </button>
+
+      <div ref="menuRoot" class="popover-anchor">
+        <button
+          ref="menuButton"
+          type="button"
+          class="header__more"
+          aria-label="More actions"
+          :aria-expanded="menuOpen"
+          aria-controls="more-popover"
+          @click="menuOpen = !menuOpen"
+        >
+          <span aria-hidden="true">⋯</span>
+        </button>
+        <div v-if="menuOpen" id="more-popover" class="popover popover--menu on-paper">
+          <template v-if="!confirmingClear">
+            <button type="button" class="menu-item" :disabled="working" @click="undo">
+              Undo last exchange
+            </button>
+            <button type="button" class="menu-item" :disabled="working" @click="confirmingClear = true">
               Clear conversation
             </button>
-          </div>
-        </template>
+            <p v-if="working" class="popover__note">These wait until the writer is done.</p>
+          </template>
+          <template v-else>
+            <p class="popover__note popover__note--strong" role="alert">
+              Clear the whole conversation? The story's files stay.
+            </p>
+            <div class="popover__actions">
+              <button type="button" class="popover__button" @click="confirmingClear = false">Keep it</button>
+              <button type="button" class="popover__button popover__button--danger" @click="clear">
+                Clear conversation
+              </button>
+            </div>
+          </template>
+        </div>
       </div>
     </div>
   </header>
@@ -141,9 +178,8 @@ function clear(): void {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
-    'back more'
-    'title title'
-    'model model';
+    'back tools'
+    'name name';
   align-items: center;
   column-gap: 0.5rem;
   padding: 0 0.15rem;
@@ -171,8 +207,12 @@ function clear(): void {
   margin-left: 0.3em;
 }
 
+.header__name {
+  grid-area: name;
+  min-width: 0;
+}
+
 .header__title {
-  grid-area: title;
   min-width: 0;
   margin: -0.1rem 0 0;
   overflow: hidden;
@@ -185,18 +225,40 @@ function clear(): void {
   color: var(--ink-on-desk);
 }
 
-.header > .popover-anchor:first-of-type {
-  grid-area: model;
-  justify-self: start;
-  max-width: 100%;
+/* The model, and beside it what the connection is doing when it is not open. */
+.header__line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
 }
 
-.header > .popover-anchor:last-of-type {
-  grid-area: more;
+.header__line .header__model-anchor {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.header__connection {
+  flex: none;
+  font-size: var(--size-small);
+  font-style: italic;
+  color: var(--ink-on-desk-muted);
+}
+
+.header__connection:empty {
+  display: none;
+}
+
+.header__tools {
+  grid-area: tools;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
 }
 
 .header__model,
-.header__more {
+.header__more,
+.header__toggle {
   background: transparent;
   color: var(--ink-on-desk-muted);
   border: 0;
@@ -224,13 +286,41 @@ function clear(): void {
   line-height: 1;
 }
 
+/* A panel switch: lit while its panel is shown. */
+.header__toggle {
+  position: relative;
+  min-height: 32px;
+  padding: 0 0.55rem;
+  border: 1px solid var(--desk-rule);
+  font-size: var(--size-small);
+  font-variant: small-caps;
+  letter-spacing: var(--tracking-caps);
+}
+
+.header__toggle[aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--paper);
+}
+
+.header__flag {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: var(--accent);
+  border-radius: var(--radius-round);
+}
+
 .header__model:hover,
-.header__more:hover {
+.header__more:hover,
+.header__toggle[aria-pressed='false']:hover {
   background: var(--desk-hover);
   color: var(--link-on-desk-hover);
 }
 
-.header > .popover-anchor:first-of-type .popover {
+.header__model-anchor .popover {
   right: auto;
   left: 0;
 }
@@ -346,23 +436,21 @@ function clear(): void {
   color: var(--disabled-ink);
 }
 
-/* A narrow screen puts the header on one row: the back arrow, the title over its model, the menu. */
+/* A narrow screen puts the header on one row: the back arrow, the title over its model, the switches, the menu. */
 @media (max-width: 760px) {
   .header {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'back title more'
-      'back model more';
-    column-gap: 0.15rem;
+    grid-template-areas: 'back name tools';
+    column-gap: 0.2rem;
     padding: 0;
   }
 
   .header__back {
     justify-content: center;
-    min-width: 40px;
-    min-height: 44px;
+    min-width: 36px;
+    min-height: 40px;
     margin-left: -0.35rem;
-    font-size: 1.75rem;
+    font-size: 1.6rem;
     line-height: 1;
   }
 
@@ -381,18 +469,27 @@ function clear(): void {
 
   .header__title {
     margin: 0;
-    font-size: 1.375rem;
+    font-size: 1.125rem;
     line-height: 1.15;
   }
 
   .header__model {
-    min-height: 24px;
-    font-size: 0.75rem;
+    min-height: 20px;
+    font-size: 0.6875rem;
+  }
+
+  .header__connection {
+    font-size: 0.6875rem;
+  }
+
+  .header__toggle {
+    min-height: 34px;
+    padding: 0 0.45rem;
   }
 
   .header__more {
-    min-width: 44px;
-    min-height: 44px;
+    min-width: 36px;
+    min-height: 40px;
   }
 }
 </style>

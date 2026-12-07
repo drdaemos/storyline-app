@@ -47,7 +47,7 @@ let handlers: RoomStreamHandlers
 function mountRoom() {
   vi.mocked(client.openStory).mockImplementation((_story, given) => {
     handlers = given
-    return { close: () => undefined }
+    return { close: () => undefined, reconnect: () => undefined, reconnectIfQuiet: () => undefined }
   })
   vi.mocked(client.readScript).mockResolvedValue({ text: 'The ferry had stopped.' })
   vi.mocked(client.listLore).mockResolvedValue({ files: [] })
@@ -121,11 +121,43 @@ describe('RoomView', () => {
     await wrapper.get('textarea').setValue('  Keep the dog.  ')
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
     await flushPromises()
-    expect(client.sendPrompt).toHaveBeenCalledWith('tale', 'Keep the dog.')
+    expect(client.sendPrompt).toHaveBeenCalledWith('tale', 'Keep the dog.', expect.any(String))
     expect(wrapper.get('textarea').element.value).toBe('')
   })
 
-  it('gives the prompt back and says why when sending fails', async () => {
+  it('gives the prompt back and says why when the server refuses it', async () => {
+    const wrapper = mountRoom()
+    handlers.onSnapshot(SNAPSHOT)
+    await flushPromises()
+    vi.mocked(client.sendPrompt).mockRejectedValue(new client.ApiError(400, 'The prompt is empty.'))
+    await wrapper.get('textarea').setValue('Keep the dog.')
+    await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('Keep the dog.')
+    expect(wrapper.get('[role="alert"]').text()).toBe('The prompt is empty.')
+    expect(wrapper.find('[data-outgoing]').exists()).toBe(false)
+  })
+
+  it('shows a sent prompt in the log at once, until the room shows it', async () => {
+    const wrapper = mountRoom()
+    handlers.onSnapshot(SNAPSHOT)
+    await flushPromises()
+    let answer: () => void = () => undefined
+    vi.mocked(client.sendPrompt).mockImplementation(() => new Promise<void>((resolve) => (answer = resolve)))
+    await wrapper.get('textarea').setValue('Keep the dog.')
+    await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
+    const pending = wrapper.get('[data-outgoing]')
+    expect(pending.text()).toContain('Keep the dog.')
+    expect(pending.text()).toContain('Sending…')
+    answer()
+    await flushPromises()
+    expect(wrapper.get('[data-outgoing]').text()).toContain('Sent')
+    await emit({ type: 'user_message_added', text: 'Keep the dog.' })
+    expect(wrapper.find('[data-outgoing]').exists()).toBe(false)
+    expect(wrapper.findAll('.note--user').at(-1)?.text()).toBe('Keep the dog.')
+  })
+
+  it('says a prompt that could not be sent yet is being tried again, and keeps the input empty', async () => {
     const wrapper = mountRoom()
     handlers.onSnapshot(SNAPSHOT)
     await flushPromises()
@@ -133,8 +165,54 @@ describe('RoomView', () => {
     await wrapper.get('textarea').setValue('Keep the dog.')
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
     await flushPromises()
-    expect(wrapper.get('textarea').element.value).toBe('Keep the dog.')
-    expect(wrapper.get('[role="alert"]').text()).toBe('Could not reach the server.')
+    expect(wrapper.get('[data-outgoing]').text()).toContain('Trying again')
+    expect(wrapper.get('textarea').element.value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('says when the connection is being restored', async () => {
+    const wrapper = mountRoom()
+    handlers.onSnapshot(SNAPSHOT)
+    handlers.onStatus('open')
+    await flushPromises()
+    expect(wrapper.get('.header__connection').text()).toBe('')
+    handlers.onStatus('reconnecting')
+    await flushPromises()
+    expect(wrapper.get('.header__connection').text()).toBe('Reconnecting…')
+  })
+
+  it('shows and hides the agenda and the clocks from the header, and remembers it', async () => {
+    localStorage.clear()
+    const wrapper = mountRoom()
+    handlers.onSnapshot({ ...SNAPSHOT, clocks: [{ id: 'c', name: 'The storm', segments: 4, filled: 4 }] })
+    await flushPromises()
+    const agenda = wrapper.get('[data-panel="agenda"]')
+    const clocks = wrapper.get('[data-panel="clocks"]')
+    expect(agenda.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.text()).toContain('The storm')
+    await clocks.trigger('click')
+    expect(clocks.attributes('aria-pressed')).toBe('false')
+    expect(wrapper.text()).not.toContain('The storm')
+    expect(clocks.text()).toContain('a clock is full')
+    await agenda.trigger('click')
+    expect(wrapper.find('.agenda').exists()).toBe(false)
+    expect(agenda.text()).toContain('something waits on you')
+    wrapper.unmount()
+
+    const again = mountRoom()
+    handlers.onSnapshot(SNAPSHOT)
+    await flushPromises()
+    expect(again.get('[data-panel="agenda"]').attributes('aria-pressed')).toBe('false')
+    expect(again.find('.agenda').exists()).toBe(false)
+    localStorage.clear()
+  })
+
+  it('offers no switch for a panel with nothing in it', async () => {
+    const wrapper = mountRoom()
+    handlers.onSnapshot({ ...SNAPSHOT, agenda: [] })
+    await flushPromises()
+    expect(wrapper.find('[data-panel="agenda"]').exists()).toBe(false)
+    expect(wrapper.find('[data-panel="clocks"]').exists()).toBe(false)
   })
 
   it('replaces the log when the conversation is replaced', async () => {

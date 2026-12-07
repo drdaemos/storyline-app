@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import type { LogEntry } from '@/room/roomState'
+import { outgoingLabel } from '@/room/roomState'
+import type { LogEntry, OutgoingPrompt } from '@/room/roomState'
 import MessageNote from './MessageNote.vue'
 import NoticeLine from './NoticeLine.vue'
 import ToolStamp from './ToolStamp.vue'
@@ -9,12 +10,14 @@ import { useFollowScroll } from './useFollowScroll'
 const props = defineProps<{
   entries: readonly LogEntry[]
   hiddenEntries: number
+  /** Prompts sent from here that the room has not shown yet. */
+  outbox: readonly OutgoingPrompt[]
   /** What the writer is doing, e.g. "Thinking…"; empty when it is the user's move. */
   activity: string
 }>()
 
 const scroller = ref<HTMLElement | null>(null)
-const { unseen, jumpToEnd } = useFollowScroll(scroller, () => [props.entries, props.activity])
+const { unseen, jumpToEnd } = useFollowScroll(scroller, () => [props.entries, props.outbox, props.activity])
 </script>
 
 <template>
@@ -29,6 +32,13 @@ const { unseen, jumpToEnd } = useFollowScroll(scroller, () => [props.entries, pr
           <ToolStamp v-else-if="entry.kind === 'tool_call'" :entry="entry" />
           <NoticeLine v-else :notice="entry" />
         </template>
+        <MessageNote
+          v-for="prompt in outbox"
+          :key="prompt.id"
+          :entry="{ kind: 'message', role: 'user', text: prompt.text, reply_id: null }"
+          :pending="outgoingLabel(prompt.status)"
+          :data-outgoing="prompt.status"
+        />
         <p class="log__activity" role="status" aria-live="polite">{{ activity }}</p>
       </div>
     </div>

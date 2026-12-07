@@ -10,8 +10,19 @@ import {
   setModel,
   undoLastTurn,
 } from '@/api/client'
-import type { RoomStream, StreamStatus } from '@/api/sse'
-import { applyEvent, applySnapshot, initialRoomState } from './roomState'
+import { onResume } from '@/api/connectivity'
+import type { ResumeReason } from '@/api/connectivity'
+import type { RoomStream, RoomStreamOptions, StreamStatus } from '@/api/sse'
+import { DeliveryAbandoned, deliver } from './delivery'
+import {
+  addOutgoing,
+  applyEvent,
+  applySnapshot,
+  dropOutgoing,
+  initialRoomState,
+  isOutgoing,
+  markOutgoing,
+} from './roomState'
 import type { RoomState } from './roomState'
 
 export interface Connection {
@@ -19,30 +30,101 @@ export interface Connection {
   detail: string | null
 }
 
-export function useRoom(story: Ref<string>) {
+export interface RoomTiming {
+  /** A sent prompt the room has not shown after this long means the stream missed it: reconnect. */
+  confirmWithin: number
+  /** Coming back to the page reconnects when the stream has been silent this long. */
+  quietLimit: number
+  /** Waits between tries of a prompt that could not be sent. */
+  retryDelay: number
+  maxRetryDelay: number
+  stream?: RoomStreamOptions
+}
+
+export const ROOM_TIMING: RoomTiming = {
+  confirmWithin: 6_000,
+  quietLimit: 12_000,
+  retryDelay: 1_000,
+  maxRetryDelay: 15_000,
+}
+
+function newPromptId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
+export function useRoom(story: Ref<string>, timing: RoomTiming = ROOM_TIMING) {
   const state = shallowRef<RoomState>(initialRoomState(story.value))
   const connection = ref<Connection>({ status: 'connecting', detail: null })
   let stream: RoomStream | null = null
+  /** Goes up with every story opened, so work for a story the user left stops. */
+  let generation = 0
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+  const wakers = new Set<() => void>()
 
-  function connect(name: string): void {
-    stream?.close()
-    state.value = initialRoomState(name)
-    connection.value = { status: 'connecting', detail: null }
-    stream = openStory(name, {
-      onSnapshot: (snapshot) => {
-        state.value = applySnapshot(state.value, snapshot)
-      },
-      onEvent: (event) => {
-        state.value = applyEvent(state.value, event)
-      },
-      onStatus: (status, detail) => {
-        connection.value = { status, detail: detail ?? null }
-      },
+  function later(milliseconds: number, action: () => void): () => void {
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      action()
+    }, milliseconds)
+    timers.add(timer)
+    return () => {
+      clearTimeout(timer)
+      timers.delete(timer)
+    }
+  }
+
+  /** Wait, or less when the device comes back (see `resume`). */
+  function wait(milliseconds: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        cancel()
+        wakers.delete(done)
+        resolve()
+      }
+      const cancel = later(milliseconds, done)
+      wakers.add(done)
     })
   }
 
+  function connect(name: string): void {
+    stream?.close()
+    generation++
+    state.value = initialRoomState(name)
+    connection.value = { status: 'connecting', detail: null }
+    stream = openStory(
+      name,
+      {
+        onSnapshot: (snapshot) => {
+          state.value = applySnapshot(state.value, snapshot)
+        },
+        onEvent: (event) => {
+          state.value = applyEvent(state.value, event)
+        },
+        onStatus: (status, detail) => {
+          connection.value = { status, detail: detail ?? null }
+        },
+      },
+      timing.stream
+    )
+  }
+
+  /** The device is back: bring the stream up to date and retry waiting prompts now. */
+  function resume(reason: ResumeReason): void {
+    if (reason === 'online') stream?.reconnect()
+    else stream?.reconnectIfQuiet(timing.quietLimit)
+    for (const wake of [...wakers]) wake()
+  }
+
   watch(story, connect, { immediate: true })
-  onScopeDispose(() => stream?.close())
+  const stopListening = onResume(resume)
+  onScopeDispose(() => {
+    generation++
+    stream?.close()
+    stopListening()
+    for (const timer of timers) clearTimeout(timer)
+    for (const wake of [...wakers]) wake()
+  })
 
   function fail(error: unknown): void {
     state.value = applyEvent(state.value, { type: 'notice', level: 'error', text: describeError(error) })
@@ -62,16 +144,50 @@ export function useRoom(story: Ref<string>) {
     state.value = { ...state.value, draft: text }
   }
 
-  /** Send the input to the writer, or queue it while the writer works. */
+  /** Put text the room could not take back in the input, ahead of anything typed since. */
+  function handBack(text: string): void {
+    const typedSince = state.value.draft
+    setDraft(typedSince.trim() ? `${text}\n\n${typedSince}` : text)
+  }
+
+  /**
+   * Send the input to the writer, or queue it while the writer works. The prompt shows in the log at
+   * once and stays there until the room shows it; it is retried for as long as the network or the
+   * server is down, and handed back to the input only when the server refuses it.
+   */
   async function send(): Promise<void> {
     const text = state.value.draft.trim()
     if (!text) return
-    setDraft('')
-    const sent = await attempt(() => sendPrompt(story.value, text))
-    if (!sent) {
-      const typedSince = state.value.draft
-      setDraft(typedSince.trim() ? `${text}\n\n${typedSince}` : text)
+    const name = story.value
+    const sentIn = generation
+    const id = newPromptId()
+    const current = () => generation === sentIn
+    state.value = addOutgoing({ ...state.value, draft: '' }, id, text)
+    try {
+      await deliver(() => sendPrompt(name, text, id), {
+        wait,
+        abandoned: () => !current(),
+        onRetry: () => {
+          if (current()) state.value = markOutgoing(state.value, id, 'retrying')
+        },
+        initialDelay: timing.retryDelay,
+        maxDelay: timing.maxRetryDelay,
+      })
+    } catch (error) {
+      if (error instanceof DeliveryAbandoned || !current()) return
+      // A prompt the room already shows went through, whatever the answer said.
+      if (!isOutgoing(state.value, id)) return
+      state.value = dropOutgoing(state.value, id)
+      fail(error)
+      handBack(text)
+      return
     }
+    if (!current()) return
+    state.value = markOutgoing(state.value, id, 'sent')
+    later(timing.confirmWithin, () => {
+      // The server took the prompt but the stream never showed it: the stream is stale.
+      if (current() && isOutgoing(state.value, id)) stream?.reconnect()
+    })
   }
 
   async function stop(): Promise<void> {

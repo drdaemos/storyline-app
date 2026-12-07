@@ -3,7 +3,11 @@ import { computed } from 'vue'
 import { renderMarkdown } from '@/markdown/markdown'
 import type { MessageEntry } from '@/protocol/types'
 
-const props = defineProps<{ entry: MessageEntry }>()
+const props = defineProps<{
+  entry: MessageEntry
+  /** For a prompt the room has not shown yet: where it stands, e.g. "Sending…". */
+  pending?: string
+}>()
 
 const streaming = computed(() => props.entry.reply_id !== null)
 const html = computed(() => (props.entry.role === 'writer' ? renderMarkdown(props.entry.text, { chat: true }) : ''))
@@ -14,11 +18,12 @@ const empty = computed(() => props.entry.text.trim() === '')
   <div
     v-if="!empty"
     class="note on-paper"
-    :class="`note--${entry.role}`"
+    :class="[`note--${entry.role}`, { 'note--pending': pending }]"
     :data-role="entry.role"
     :aria-busy="streaming"
   >
     <p v-if="entry.role === 'user'" class="note__user">{{ entry.text }}</p>
+    <p v-if="pending" class="note__pending" role="status">{{ pending }}</p>
     <!-- eslint-disable-next-line vue/no-v-html -- markdown-it renders with raw HTML disabled -->
     <div v-else class="prose prose--note" v-html="html"></div>
   </div>
@@ -50,6 +55,18 @@ const empty = computed(() => props.entry.text.trim() === '')
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.note--pending {
+  opacity: 0.75;
+}
+
+.note__pending {
+  margin: 0.3rem 0 0;
+  font-size: var(--size-small);
+  font-style: italic;
+  color: var(--ink-muted);
+  text-align: right;
 }
 
 @media (max-width: 760px) {

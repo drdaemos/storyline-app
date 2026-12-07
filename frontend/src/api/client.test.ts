@@ -4,7 +4,9 @@ import {
   clearConversation,
   createStory,
   interrupt,
+  isTransientError,
   listLore,
+  PROMPT_TIMEOUT,
   listPresets,
   listStories,
   readLore,
@@ -94,6 +96,44 @@ describe('API client', () => {
       { url: '/api/stories/a%20tale/model', method: 'PUT', body: { model_name: 'muse-2' } },
       { url: '/api/stories/a%20tale/clear', method: 'POST', body: undefined },
     ])
+  })
+
+  it('sends the id of a prompt, so the server takes a retried prompt once', async () => {
+    const calls = mockFetch(() => json({}, 202))
+    await sendPrompt('tale', 'Hello', 'p-1')
+    expect(calls[0]?.body).toEqual({ text: 'Hello', prompt_id: 'p-1' })
+  })
+
+  it('gives up on a prompt the server does not answer in time, as an error a retry may fix', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+            })
+        )
+      )
+      const sent = sendPrompt('tale', 'Hello', 'p-1').catch((caught: unknown) => caught)
+      await vi.advanceTimersByTimeAsync(PROMPT_TIMEOUT)
+      const error = await sent
+      expect(error).toMatchObject({ status: 0, message: 'The server did not answer in time.' })
+      expect(isTransientError(error)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('tells errors a retry may fix from those it cannot', () => {
+    for (const status of [0, 408, 429, 500, 502, 503, 504]) {
+      expect(isTransientError(new ApiError(status, 'x')), String(status)).toBe(true)
+    }
+    for (const status of [400, 401, 403, 404, 409, 422]) {
+      expect(isTransientError(new ApiError(status, 'x')), String(status)).toBe(false)
+    }
+    expect(isTransientError(new Error('x'))).toBe(false)
   })
 
   it('undoes the last turn and reports whether anything was undone', async () => {

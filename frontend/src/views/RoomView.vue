@@ -145,8 +145,8 @@ watchEffect(() => {
   /* One segmented control: the shown pane is the lit half. */
   .room__tabs {
     display: flex;
-    margin: 0.4rem 0.5rem;
-    padding: 3px;
+    margin: 0.3rem 0.5rem 0.15rem;
+    padding: 2px;
     border: 1px solid var(--desk-rule);
     border-radius: var(--radius-button);
   }
@@ -154,7 +154,7 @@ watchEffect(() => {
   .room__tab {
     position: relative;
     flex: 1 1 0;
-    min-height: 40px;
+    min-height: 34px;
     background: transparent;
     color: var(--ink-on-desk);
     border: 0;
