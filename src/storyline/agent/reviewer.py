@@ -1,12 +1,15 @@
 """The reviewer: a separate agent that checks the narrator's plan against the story's record before a beat is written."""
 
 import os
+import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from pydantic_ai import Agent, FunctionToolset, PromptedOutput, RunContext
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 from pydantic_ai.models import Model
+from pydantic_ai.models.openrouter import OpenRouterModelSettings
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from storyline.agent.models import ModelNameError, resolve_model, validate_model_name
 from storyline.agent.story_context import turn_prompt, visible_prompt_text
@@ -14,7 +17,7 @@ from storyline.agent.writer_tools import WRITER_TOOLSET
 from storyline.mechanics import Mechanic, resolve_mechanics
 from storyline.mechanics.review import BeatPlan, ReviewFailedError, Verdict
 from storyline.presets import BUNDLED_PRESETS
-from storyline.workspace import Story
+from storyline.workspace import LoreFile, Story
 
 REVIEW_MODEL_ENV_VAR = "STORYLINE_REVIEW_MODEL"
 REVIEWER_PROMPT_PATH = Path(__file__).parent.parent / "mechanics" / "reviewer.md"
@@ -23,8 +26,16 @@ READ_ONLY_TOOL_NAMES = ("list_lore", "read_lore", "read_script")
 FALLBACK_CHECKLIST = """- Does each character act as their cast sheet or the lore says they would, with no one giving ground without a cause in the story?
 - Does something happen to the persona that nothing in the story set up?
 - Does the plan contradict the lore, the sealed files or what has already happened in the script?
-- Is the plan inside the content bounds in collaboration.md?"""
+- Does the plan cross a content limit the user set in collaboration.md?"""
 NO_USER_MESSAGE = "There is no message from the user in this conversation yet."
+REVIEW_REQUEST_LIMIT = 3
+"""Model requests one review may make: an answer, after at most two rounds of reading. Past it the review fails and the
+narrator writes on its own judgement, so a reviewer that keeps reading cannot hold up the turn."""
+REVIEW_MAX_OUTPUT_TOKENS = 4_000
+"""Output cap per reviewer response; a verdict is short."""
+REVIEW_REASONING_EFFORT = "low"
+"""Reasoning effort asked of OpenRouter models: checking a plan against files it already has needs little."""
+_MARKDOWN_FILENAME = re.compile(r"[\w./-]+\.md")
 
 
 def reviewer_toolset() -> FunctionToolset[Story]:
@@ -53,7 +64,21 @@ def create_reviewer_agent(model: Model | str, *, checklist: str | None) -> Agent
         output_type=PromptedOutput(Verdict),
         instructions=reviewer_instructions(checklist),
         toolsets=[reviewer_toolset()],
+        model_settings=OpenRouterModelSettings(max_tokens=REVIEW_MAX_OUTPUT_TOKENS, openrouter_reasoning={"effort": REVIEW_REASONING_EFFORT}),
     )
+
+
+def plan_files(plan: BeatPlan, lore: tuple[LoreFile, ...]) -> list[str]:
+    """The lore files a plan touches: those it names, and the cast sheets of the characters who act in it, in lore order."""
+    named = set(_MARKDOWN_FILENAME.findall(plan.model_dump_json()))
+    actors = {action.character.strip().lower() for action in plan.actions}
+    return [file.filename for file in lore if file.filename in named or (file.sealed and Path(file.filename).stem.lower() in actors)]
+
+
+async def plan_files_text(story: Story, plan: BeatPlan) -> str:
+    """The text of every lore file the plan touches, so the reviewer can judge without reading them one call at a time."""
+    sections = [f"### {filename}\n{(await story.read_lore(filename=filename)).strip()}" for filename in plan_files(plan, await story.list_lore())]
+    return "\n\n".join(sections) if sections else "The plan touches no lore file."
 
 
 def latest_user_message(ctx: RunContext[Story]) -> str | None:
@@ -95,9 +120,17 @@ class StoryReviewer:
             checklist = BUNDLED_PRESETS.get(setup.preset).review_checklist if setup.preset in BUNDLED_PRESETS else None
             mechanics = resolve_mechanics(setup.mechanics, self.registry)
             user_message = latest_user_message(ctx)
-            request = f"The user's latest message:\n{user_message or NO_USER_MESSAGE}\n\nThe narrator's plan:\n{plan.model_dump_json(indent=2)}"
+            request = (
+                f"The user's latest message:\n{user_message or NO_USER_MESSAGE}\n\n"
+                f"The narrator's plan:\n{plan.model_dump_json(indent=2)}\n\n"
+                f"The files the plan touches:\n{await plan_files_text(ctx.deps, plan)}"
+            )
             prompt = await turn_prompt(ctx.deps, request, mechanics, registry=self.registry)
-            result = await create_reviewer_agent(model, checklist=checklist).run(prompt, deps=ctx.deps, usage=ctx.usage)
+            usage = RunUsage()
+            try:
+                result = await create_reviewer_agent(model, checklist=checklist).run(prompt, deps=ctx.deps, usage=usage, usage_limits=UsageLimits(request_limit=REVIEW_REQUEST_LIMIT))
+            finally:
+                ctx.usage.incr(usage)
         except Exception as error:
             raise ReviewFailedError(f"The reviewer could not be reached ({type(error).__name__}: {str(error)[:200]}); write the beat on your own judgement.") from error
         return result.output

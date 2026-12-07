@@ -9,7 +9,7 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from storyline.agent import TurnOutcome, WritingSession, create_writer_agent, tool_call_is_sealed
-from storyline.agent.reviewer import FALLBACK_CHECKLIST, REVIEW_MODEL_ENV_VAR, reviewer_toolset
+from storyline.agent.reviewer import FALLBACK_CHECKLIST, REVIEW_MAX_OUTPUT_TOKENS, REVIEW_MODEL_ENV_VAR, REVIEW_REASONING_EFFORT, REVIEW_REQUEST_LIMIT, reviewer_toolset
 from storyline.mechanics import Mechanic, resolve_mechanics
 from storyline.mechanics.review import BeatPlan
 from storyline.presets import BUNDLED_PRESETS
@@ -78,7 +78,54 @@ async def test_the_reviewer_gets_the_snapshot_the_latest_user_message_and_the_pl
     assert "<story-snapshot>" in snapshot and "sealed/vera.md" in snapshot and "city.md" in snapshot
     assert "I walk up to the guard." in request
     assert "<story-snapshot>" not in request
-    assert BeatPlan.model_validate(json.loads(request[request.index("{") :])) == BeatPlan.model_validate(PLAN)
+    plan, _ = json.JSONDecoder().raw_decode(request[request.index("{") :])
+    assert BeatPlan.model_validate(plan) == BeatPlan.model_validate(PLAN)
+
+
+@pytest.mark.asyncio
+async def test_the_reviewer_is_given_the_files_the_plan_touches_and_no_others(tmp_path) -> None:
+    reviewer = Reviewer()
+
+    story, *_ = await _review(tmp_path, reviewer)
+
+    [_, request] = reviewer.prompts[0]
+    files = request[request.index("The files the plan touches:") :]
+    assert (await story.read_lore(filename="sealed/vera.md")).strip() in files
+    assert "Buffalo." not in files
+
+
+@pytest.mark.asyncio
+async def test_a_reviewer_that_keeps_reading_is_stopped_and_the_turn_goes_on(tmp_path) -> None:
+    reviewer = Reviewer()
+
+    def read_forever(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        reviewer.prompts.append(user_prompts(messages))
+        return ModelResponse(parts=[ToolCallPart(tool_name="read_script", args={})])
+
+    reviewer._respond = read_forever  # type: ignore[method-assign]
+    _, _, outcome, [result] = await _review(tmp_path, reviewer)
+
+    assert outcome is TurnOutcome.COMPLETED
+    assert len(reviewer.prompts) == REVIEW_REQUEST_LIMIT
+    assert result.outcome == "failed" and "own judgement" in str(result.content)
+
+
+@pytest.mark.asyncio
+async def test_the_reviewer_asks_for_little_reasoning_and_a_short_answer(tmp_path) -> None:
+    settings: list[object] = []
+    reviewer = Reviewer()
+    respond = reviewer._respond
+
+    def record(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if any("The narrator's plan" in prompt for prompt in user_prompts(messages)):
+            settings.append(info.model_settings)
+        return respond(messages, info)
+
+    reviewer._respond = record  # type: ignore[method-assign]
+    await _review(tmp_path, reviewer)
+
+    assert settings and all(setting is not None and setting.get("max_tokens") == REVIEW_MAX_OUTPUT_TOKENS for setting in settings)
+    assert all(setting.get("openrouter_reasoning") == {"effort": REVIEW_REASONING_EFFORT} for setting in settings)  # type: ignore[union-attr]
 
 
 @pytest.mark.asyncio

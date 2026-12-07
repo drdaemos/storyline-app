@@ -92,8 +92,11 @@ frontend/                   - Vue web interface (shelf, writing room); the look 
     The call is sealed.
   - `review` (requires `sealed`): `request_review(plan: BeatPlan)` runs a separate read-only reviewer agent
     (`agent/reviewer.py`; instructions `mechanics/reviewer.md` + the preset's checklist; tools list_lore, read_lore,
-    read_script; output `Verdict`) on the story snapshot, the user's latest message and the plan, and returns "Pass."
-    or the objections. Its model is `STORYLINE_REVIEW_MODEL` (read per call, validated like `STORYLINE_MODEL`; an
+    read_script; output `Verdict`) on the story snapshot, the user's latest message, the plan and the full text of the
+    lore files the plan touches (files it names, and sealed sheets named after a character who acts), and returns
+    "Pass." or the objections. It is kept short: at most `REVIEW_REQUEST_LIMIT` (3) model requests, past which the tool
+    fails and the narrator writes on its own judgement; `REVIEW_MAX_OUTPUT_TOKENS` (4000) per response; low reasoning
+    effort on OpenRouter models. Its model is `STORYLINE_REVIEW_MODEL` (read per call, validated like `STORYLINE_MODEL`; an
     invalid name fails the tool) or else the narrator's model; its usage counts in the turn. The call is sealed.
   - `reader`: `request_reading(text)` runs a separate cold reader (`agent/reader.py`; instructions
     `mechanics/reader_agent.md`; no tools; output `Reading`: pull, drag, generic, question, verdict hooked/mild/flat)
