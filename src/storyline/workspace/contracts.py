@@ -34,6 +34,14 @@ class ClockError(WorkspaceEditError):
     """Raised when the clocks cannot be read, or a requested clock change is invalid."""
 
 
+class TasteProfileError(WorkspaceEditError):
+    """Raised when the user's taste profile cannot be written: the story is outside a workspace, or the text is too long."""
+
+
+class ReactionLogError(WorkspaceEditError):
+    """Raised when the log of the user's reactions cannot be read."""
+
+
 class RollLogError(WorkspaceEditError):
     """Raised when the log of oracle rolls cannot be read."""
 
@@ -93,7 +101,10 @@ class AgendaItem(BaseModel):
 
 
 class Clock(BaseModel):
-    """Something that builds over time in the story, filled one segment at a time."""
+    """A promise the story has made that has to land: a threat or plan building, a setup waiting for its payoff, a relationship turning.
+
+    It fills one segment at a time; when full, what it promised happens.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -106,6 +117,10 @@ class Clock(BaseModel):
     """Whether the user sees it; a hidden clock belongs to what is sealed."""
     when_full: str = ""
     """What happens when the clock fills, as the writer means it to land."""
+    planted: str = ""
+    """What the reader has already seen that this clock pays off, e.g. "the locked case under Ansel's bunk"; empty when nothing has been shown yet."""
+    moved_at: int = Field(default=0, ge=0)
+    """How many paragraphs the script had when the clock was created or last moved: story time, to tell a stalled clock."""
 
     @model_validator(mode="after")
     def _filled_within_segments(self) -> Self:
@@ -116,6 +131,21 @@ class Clock(BaseModel):
     @property
     def full(self) -> bool:
         return self.filled == self.segments
+
+
+type ReactionKind = Literal["liked", "flat"]
+"""How a turn of the writer's landed with the user: it pulled them in, or it left them cold."""
+
+
+class Reaction(BaseModel):
+    """The user's quick verdict on the writer's latest turn."""
+
+    model_config = ConfigDict(frozen=True)
+
+    reaction: ReactionKind
+    at_paragraph: int = Field(ge=0)
+    """How many paragraphs the script had: the reaction is to the turn that left the story there."""
+    at: datetime
 
 
 class Roll(BaseModel):
@@ -139,7 +169,7 @@ class StorySetup(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     preset: str = "co-writing"
-    mechanics: tuple[str, ...] = ("reader",)
+    mechanics: tuple[str, ...] = ("sealed", "clocks", "reader")
     """The default is the co-writing preset's, so a story without a setup record runs as a new co-writing story does."""
 
 
@@ -218,6 +248,18 @@ class Story(Protocol):
 
     async def write_message_history(self, *, message_history: list[ModelMessage]) -> None:
         """Persist the complete Pydantic AI conversation history."""
+
+    async def read_reactions(self) -> tuple[Reaction, ...]:
+        """Return the user's reactions to the writer's turns, newest first; raise ``ReactionLogError`` when the log is unreadable."""
+
+    async def record_reaction(self, *, reaction: Reaction) -> None:
+        """Add a reaction to the log, keeping the newest ones; raise ``ReactionLogError`` when the log is unreadable."""
+
+    async def read_taste(self) -> str | None:
+        """Return the user's taste profile, which every story in the workspace shares: empty before it is written, None for a story outside a workspace."""
+
+    async def write_taste(self, *, content: str) -> None:
+        """Replace the user's taste profile; raise ``TasteProfileError`` for a story outside a workspace or a text that is too long."""
 
 
 class Workspace(Protocol):

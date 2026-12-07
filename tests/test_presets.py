@@ -21,7 +21,7 @@ def test_bundled_presets_include_co_writing_as_the_default() -> None:
 
     assert preset.id == "co-writing"
     assert preset.title.strip() and preset.description.strip() and preset.layer.strip()
-    assert preset.mechanics == ("reader",)
+    assert preset.mechanics == ("clocks", "reader")
     assert preset.skills_dir is None
     assert next(iter(BUNDLED_PRESETS)).id == DEFAULT_PRESET_ID
 

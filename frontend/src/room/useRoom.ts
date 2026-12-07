@@ -6,12 +6,14 @@ import {
   describeError,
   interrupt,
   openStory,
+  react as sendReaction,
   sendPrompt,
   setModel,
   undoLastTurn,
 } from '@/api/client'
 import { onResume } from '@/api/connectivity'
 import type { ResumeReason } from '@/api/connectivity'
+import type { Reaction } from '@/protocol/types'
 import type { RoomStream, RoomStreamOptions, StreamStatus } from '@/api/sse'
 import { DeliveryAbandoned, deliver } from './delivery'
 import {
@@ -209,6 +211,10 @@ export function useRoom(story: Ref<string>, timing: RoomTiming = ROOM_TIMING) {
     })
   }
 
+  async function react(reaction: Reaction): Promise<void> {
+    await attempt(() => sendReaction(story.value, reaction))
+  }
+
   async function clear(): Promise<void> {
     await attempt(() => clearConversation(story.value))
   }
@@ -221,6 +227,7 @@ export function useRoom(story: Ref<string>, timing: RoomTiming = ROOM_TIMING) {
     stop,
     changeModel,
     undo,
+    react,
     clear,
   }
 }

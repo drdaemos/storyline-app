@@ -79,10 +79,13 @@ frontend/                   - Vue web interface (shelf, writing room); the look 
   `Preset.review_checklist`, None for a preset without one). The mechanics:
   - `persona` and `cast` are prompt text; `cast` requires `sealed` and brings the `cast-sheet` skill
     (`mechanics/cast/skills/`).
-  - `clocks` (requires `sealed`): `clocks.json` beside `script.md` (`Clock`: id, name, segments 2-12, filled, visible,
-    when_full; `Story.read_clocks` / `change_clocks`, unreadable file -> `ClockError`). Tools `set_clock`,
-    `tick_clock` (negative rolls back; result says when it filled and repeats `when_full`) and `remove_clock`; each
-    result lists every clock with its id. The snapshot lists every clock for the writer. Calls to all three are sealed.
+  - `clocks` (requires `sealed`; in both bundled presets): `clocks.json` beside `script.md` (`Clock`: id, name,
+    segments 2-12, filled, visible, when_full, planted, moved_at; `Story.read_clocks` / `change_clocks`, unreadable
+    file -> `ClockError`). Tools `set_clock` (with `planted`), `tick_clock` (negative rolls back; result says when it
+    filled and repeats `when_full`) and `remove_clock(clock_id, outcome)` (a blank outcome fails); `set_clock` on a
+    new clock and `tick_clock` record the script's paragraph count in `moved_at`. Each result lists every clock with
+    its id. The snapshot lists every clock for the writer with where it last moved, DUE at one tick left and STALLED
+    after `STALL_PARAGRAPHS` (30) paragraphs unmoved. Calls to all three are sealed.
   - `oracle`: `roll(question, odds)` with odds almost certain 90, likely 75, even 50, unlikely 25, small chance 10;
     d100 <= chance is yes, strong in the outer fifth of the deciding range. Rolls are logged newest first (latest 50)
     in `sealed/rolls.json` (`Roll`; `Story.read_rolls` / `change_rolls`, `RollLogError`); the snapshot shows the latest 5.
@@ -107,6 +110,17 @@ frontend/                   - Vue web interface (shelf, writing room); the look 
   marked `sealed` on `ToolCallEntry`, `ToolCallStarted` and `ToolCallFinished` (`agent/sealing.py`
   `tool_call_is_sealed`: a core lore tool naming `sealed/...`, or a call one of the story's mechanics `seals`), live
   and in the restored transcript, so interfaces fold them. Lore tools on sealed files still emit `StoryFilesChanged`.
+- Taste profile: `taste.md` at the workspace root (`FileWorkspace.taste_path`), shared by every story of that
+  workspace, so per user when auth is on. `FileStory(taste_path=...)`: `read_taste` (None for a story opened on its
+  own, as in evals; "" when missing) and `write_taste` (atomic; `TasteProfileError` without a path or past
+  `TASTE_CHARACTERS`, 3000). The writer tool `write_taste(content)` replaces it. The snapshot shows it after
+  collaboration.md.
+- Reactions: the `react` operation (`StoryRoom.react("liked" | "flat")`; web `POST /api/stories/{story}/reactions`
+  -> 202; TUI `/react liked|flat`) records a `Reaction` (reaction, at_paragraph, at) in `reactions.json` beside
+  `script.md`, newest first, the latest 20 (`Story.read_reactions` / `record_reaction`, unreadable file ->
+  `ReactionLogError`). The room answers with an info `Notice`, or an error one when the log is unreadable. The
+  snapshot shows the latest 5 with the script's current paragraph count. The web UI offers the two buttons under the
+  writer's reply when the room is idle and the log ends with it.
 - `plan.md` (direction), `style.md` (lasting prose preferences) and `collaboration.md` (working agreement, trust table,
   what is learned about the user) are lore files with fixed roles. Their bodies travel in every turn's story snapshot
   together with the lore index, the agenda and the end of the story. The agenda lives in `agenda.json` and is edited

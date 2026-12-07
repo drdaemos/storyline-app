@@ -376,6 +376,12 @@ export function isWorking(state: Pick<RoomState, 'activity'>): boolean {
   return state.activity !== 'idle'
 }
 
+/** Whether the user can react to the writer's latest turn: the room is idle and the log ends with its reply. */
+export function canReact(state: Pick<RoomState, 'activity' | 'entries'>): boolean {
+  const last = state.entries.at(-1)
+  return !isWorking(state) && last?.kind === 'message' && last.role === 'writer' && last.text.trim() !== ''
+}
+
 /** What the header says about the connection: nothing while it is open. */
 export function connectionLabel(status: StreamStatus): string {
   switch (status) {

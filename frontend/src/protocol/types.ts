@@ -17,6 +17,9 @@ export type Operation =
   | 'read_script'
   | 'list_lore'
   | 'read_lore'
+  | 'react'
+
+export type Reaction = 'liked' | 'flat'
 
 export type Activity = 'idle' | 'thinking' | 'writing' | 'using_tool'
 

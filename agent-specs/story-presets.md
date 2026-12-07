@@ -102,9 +102,11 @@ cache keeps working; enabling a mechanic costs one cache miss.
 
 ### Co-writing
 
-Today's behaviour: the user directs, the agent brings ideas and writes the text, trust is negotiated per kind of
-decision. No extra mechanics. The current core prompt is split so that the parts specific to this relationship
-("The user directs…") move into this preset's layer.
+The user directs, the agent brings ideas and writes the text, trust is negotiated per kind of decision.
+
+Mechanics: clocks, reader (with sealed, which clocks requires). Clocks keep the story's promises: setups waiting for a
+payoff and relationships set to turn as well as pressure. A twist meant to surprise the user goes into a sealed file
+with a hidden clock.
 
 ### Roleplay
 
@@ -135,8 +137,8 @@ Skills:
 
 - `assess-request` (replaces the core one): the setup pitch (revised 2026-12-07; it was a one-decision-per-turn
   interview). Research, then one complete setup in one turn: a situation about to break, a persona with a stake and a
-  kicker, two or three cast members who want things from the persona, the opening, default content bounds and the
-  agreement. On yes, sheets, clocks, bangs and collaboration.md are written and play opens in the same turn.
+  kicker, two or three cast members who want things from the persona, the opening and the
+  agreement. No content limits are proposed: content is open until the user sets one. On yes, sheets, clocks, bangs and collaboration.md are written and play opens in the same turn.
 - `cast-sheet` (from the cast mechanic, so any story with a cast has it): develop one cast member. For a deceiver,
   write both the lie and the truth.
 - `write-scene` (replaces the core one): run a scene. Advance offscreen moves and clocks, set odds and roll for
@@ -186,12 +188,17 @@ as they act, so the narrator commits to an agenda before a scene rather than inv
 
 ### clocks
 
-Named segmented counters, kept in `clocks.json`.
+Named segmented counters, kept in `clocks.json`. A clock counts a promise the story has made until it lands:
+pressure (a threat closing in), a setup that needs a payoff (the setups/payoffs idea of the CFPG paper, made general),
+or a relationship set to turn. Added on 2026-12-07 to co-writing as well.
 
-- A clock has an id, a name, a number of segments, the segments filled, whether the user sees it, and what happens
-  when it fills (a sealed text for hidden clocks).
+- A clock has an id, a name, a number of segments, the segments filled, whether the user sees it, what happens
+  when it fills (a sealed text for hidden clocks), what was planted (what the reader saw that makes the promise), and
+  where it last moved (`moved_at`, the script's paragraph count).
 - Tools: create or change a clock, tick it (with a reason; the result says when it filled and what that means),
-  remove it.
+  remove it with how its promise ended (an outcome is required).
+- The snapshot marks a clock DUE with one tick left and STALLED when the script has grown 30 paragraphs since it last
+  moved; a stalled clock asks for a decision: tick it, pay it off, or remove it.
 - The snapshot shows every clock to the agent. Interfaces show the visible clocks; hidden ones count toward the
   sealed bookmark.
 
@@ -233,19 +240,19 @@ A second look at the narrator's plan before a close beat is written.
   anything happen to the persona that nothing in the story set up.
 - The verdict is pass, or objections that each name the file or fact they rest on. Pass is a normal answer. The
   narrator revises once, or overrules with a stated reason; both are prompt rules, not code.
-- The reviewer judges fit with the story, not content: the story's bounds decide what may happen.
+- The reviewer judges fit with the story, not content: only the limits the user set decide what may not happen.
 - Verdicts are sealed in the conversation.
 
-## Content bounds
+## Content limits
 
-Lines (never on the page), veils (happens offscreen, the scene cuts away) and an intensity, recorded in
-`collaboration.md`. The roleplay interview asks about them and offers a default; the roleplay layer holds the rules
-below. They move into the core, for every preset, once roleplay has been played with them, since that changes
-co-writing behaviour too. Inside the bounds the agent does not soften: no rescues the story did not set up,
+Content is open by default in every preset (2026-12-07, at the user's request: "default to maximum open and
+allowed"). The agent proposes no limits; the user may set lines (never on the page) and veils (happens offscreen, the
+scene cuts away) at any time, recorded in `collaboration.md`. The core prompt says content is open; the roleplay layer
+holds the rules below. Outside the user's limits the agent does not soften: no rescues the story did not set up,
 no consolation, no moral commentary. Stories with transgression, struggle and darkness are a normal request.
 
-The model provider's policy still applies, and models differ. When the model will not write something inside the
-bounds, the agent says so plainly instead of quietly softening it. Each story remembers its model, so a dark story can
+The model provider's policy still applies, and models differ. When the model will not write something the user
+asked for, the agent says so plainly instead of quietly softening it. Each story remembers its model, so a dark story can
 use a model that handles it.
 
 ## Evaluation
@@ -261,4 +268,3 @@ use a model that handles it.
 
 - The reviewer's model: `STORYLINE_REVIEW_MODEL`, or the narrator's own model when it is not set. Which model to
   recommend there (another family, and one that reads dark material) is open until roleplay has been played.
-- Moving content bounds into the core (see above).

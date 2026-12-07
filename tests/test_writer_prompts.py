@@ -216,3 +216,42 @@ def test_no_skill_is_ignored_by_git_so_every_one_ships(path: Path) -> None:
     ignored = subprocess.run(["git", "check-ignore", "--quiet", str(path)], cwd=REPOSITORY_ROOT, check=False)
 
     assert ignored.returncode == 1, f"{path} is ignored by git and would not be deployed"
+
+
+# Taste, reactions, suspense and relationships
+
+
+def test_core_prompt_explains_the_taste_profile_and_reactions() -> None:
+    files = _section("The story's files")
+    reactions = _section("Reactions")
+
+    assert "taste.md" in files and "write_taste" in files
+    assert "flat" in reactions and "liked" in reactions
+    assert "flat reaction" in _section("When the user is not engaged")
+
+
+def test_the_engagement_standard_asks_for_real_danger_moving_relationships_and_new_beats() -> None:
+    standard = _section("What makes a story worth caring about").lower()
+
+    assert "way out" in standard
+    assert "relationship" in standard
+    assert "same" in standard
+
+
+@pytest.mark.parametrize("path", [WRITER_SKILLS_PATH / "write-scene" / "SKILL.md", PRESETS_PATH / "roleplay" / "skills" / "write-scene" / "SKILL.md"], ids=lambda path: path.parent.parent.parent.name)
+def test_scene_skills_close_off_easy_ways_out_and_move_a_relationship(path: Path) -> None:
+    _, body = _frontmatter(path)
+
+    assert "way out" in body and "relationship" in body
+
+
+def test_the_roleplay_reviewer_objects_to_a_repeated_beat() -> None:
+    checklist = (PRESETS_PATH / "roleplay" / "review.md").read_text(encoding="utf-8")
+
+    assert re.search(r"(?m)^- .*\brepeat", checklist)
+
+
+def test_the_engagement_standard_defaults_to_bold_and_open_content() -> None:
+    standard = _section("What makes a story worth caring about")
+
+    assert "**Bold over safe.**" in standard and "open by default" in standard

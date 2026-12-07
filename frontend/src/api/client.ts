@@ -1,5 +1,5 @@
 /** One function per protocol operation, over the HTTP API. */
-import type { LoreFileSummary, Operation, PresetSummary, StoryList } from '@/protocol/types'
+import type { LoreFileSummary, Operation, PresetSummary, Reaction, StoryList } from '@/protocol/types'
 import { authHeaders } from './auth'
 import { connectRoomStream } from './sse'
 import type { RoomStream, RoomStreamHandlers, RoomStreamOptions } from './sse'
@@ -145,6 +145,11 @@ export function undoLastTurn(story: string): Promise<{ undone: boolean }> {
   return request('POST', storyPath(story, '/undo'))
 }
 
+/** Tell the writer how its latest turn landed; the room answers with a notice. */
+export async function react(story: string, reaction: Reaction): Promise<void> {
+  await request('POST', storyPath(story, '/reactions'), { reaction })
+}
+
 export async function clearConversation(story: string): Promise<void> {
   await request('POST', storyPath(story, '/clear'))
 }
@@ -175,4 +180,5 @@ export const OPERATION_CLIENT: Record<Operation, (...args: never[]) => unknown> 
   read_script: readScript,
   list_lore: listLore,
   read_lore: readLore,
+  react,
 }

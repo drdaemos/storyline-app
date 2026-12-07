@@ -8,7 +8,7 @@ from storyline.web.recent_keys import RecentKeys
 from storyline.web.room_host import RoomHost, RoomSubscription
 from storyline.web.schemas import LoreList, LoreSummary, PresetInfo, PresetList, StoryList
 from storyline.web.user_workspaces import UserWorkspaces
-from storyline.workspace import LoreEditError, StoryLibrary, StorySelectionError
+from storyline.workspace import LoreEditError, ReactionKind, StoryLibrary, StorySelectionError
 
 
 class StoryService:
@@ -80,6 +80,10 @@ class StoryService:
     async def clear_conversation(self, user_id: str, story: str) -> None:
         async with self._rooms.use(user_id, story) as room:
             await room.clear_conversation()
+
+    async def react(self, user_id: str, story: str, reaction: ReactionKind) -> None:
+        async with self._rooms.use(user_id, story) as room:
+            await room.react(reaction)
 
     async def read_script(self, user_id: str, story: str) -> str:
         async with self._rooms.use(user_id, story) as room:

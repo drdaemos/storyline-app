@@ -12,8 +12,9 @@ from collections.abc import Mapping, Sequence
 from pydantic_ai.messages import UserContent
 
 from storyline.mechanics import Mechanic
-from storyline.workspace import AgendaItem, LoreFile, Story, render_agenda
+from storyline.workspace import AgendaItem, LoreFile, Reaction, ReactionLogError, Story, render_agenda
 from storyline.workspace.lore_format import lore_body
+from storyline.workspace.reactions import render_reactions
 from storyline.workspace.text_edit import Paragraph, paragraphs
 
 SNAPSHOT_OPEN = "<story-snapshot>"
@@ -23,6 +24,7 @@ HEADING_LIMIT = 40
 PLAN_FILENAME = "plan.md"
 STYLE_GUIDE_FILENAME = "style.md"
 COLLABORATION_FILENAME = "collaboration.md"
+TASTE_FILENAME = "taste.md"
 GUIDE_FILENAMES = (COLLABORATION_FILENAME, PLAN_FILENAME, STYLE_GUIDE_FILENAME)
 _SEALED_MARK = " (sealed, hidden from the user)"
 GUIDE_CHARACTERS = 4000
@@ -38,10 +40,16 @@ async def turn_prompt(story: Story, prompt: str, mechanics: Sequence[Mechanic] =
     present = {lore_file.filename for lore_file in lore}
     guides = {filename: lore_body(await story.read_lore(filename=filename)) for filename in GUIDE_FILENAMES if filename in present}
     mechanic_sections = [await mechanic.snapshot_section(story) for mechanic in mechanics]
+    try:
+        reactions: Sequence[Reaction] | str = await story.read_reactions()
+    except ReactionLogError as error:
+        reactions = str(error)
     snapshot = story_snapshot(
         await story.read_script(),
+        reactions=reactions,
         lore=lore,
         guides=guides,
+        taste=await story.read_taste(),
         agenda=await story.read_agenda(),
         mechanics=mechanics,
         registry=registry,
@@ -55,15 +63,23 @@ def story_snapshot(
     *,
     lore: Sequence[LoreFile] = (),
     guides: Mapping[str, str] | None = None,
+    taste: str | None = None,
+    reactions: Sequence[Reaction] | str = (),
     agenda: Sequence[AgendaItem] = (),
     mechanics: Sequence[Mechanic] = (),
     registry: Mapping[str, Mechanic],
     mechanic_sections: Sequence[Sequence[str]] = (),
 ) -> str:
-    """Describe the story's size, headings, ending, lore, mechanics, guiding files, mechanic sections and agenda within a fixed budget."""
+    """Describe the story's size, headings, ending, lore, mechanics, guiding files, the user's taste, mechanic sections and agenda within a fixed budget.
+
+    ``taste`` is the user's taste profile, None for a story outside a workspace, which then has no taste section.
+    ``reactions`` is the user's reaction log, newest first, or the reason it cannot be read.
+    """
     lines = [SNAPSHOT_OPEN, *_script_section(script), *_lore_section(lore), *_mechanics_section(mechanics, registry)]
     for filename in GUIDE_FILENAMES:
         lines.extend(_guide_section(filename, (guides or {}).get(filename)))
+    lines.extend(_taste_section(taste))
+    lines.extend([f"The user's reactions cannot be read: {reactions}"] if isinstance(reactions, str) else render_reactions(reactions, now=len(paragraphs(script))))
     for section in mechanic_sections:
         lines.extend(section)
     lines.extend(_agenda_section(agenda))
@@ -118,6 +134,14 @@ def _guide_section(filename: str, body: str | None) -> list[str]:
     if len(body) > GUIDE_CHARACTERS:
         body = f"{body[:GUIDE_CHARACTERS]}… (cut here; read_lore shows the rest)"
     return [f"{filename}:", body or "(empty)"]
+
+
+def _taste_section(taste: str | None) -> list[str]:
+    if taste is None:
+        return []
+    if not taste.strip():
+        return [f"{TASTE_FILENAME} (the user's taste, across all their stories) is empty so far."]
+    return [f"{TASTE_FILENAME} (the user's taste, across all their stories):", taste.strip()]
 
 
 def _agenda_section(agenda: Sequence[AgendaItem]) -> list[str]:

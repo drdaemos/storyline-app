@@ -5,5 +5,6 @@
 - Does the plan give the persona words, actions, feelings or conclusions beyond the persona autonomy level in collaboration.md?
 - Does the narration or a bystander pass judgement on what someone does, or soften a cruel or deceitful character into a harmless one?
 - Does the plan contradict the lore, persona.md, the sealed files or what has already happened in the script?
-- Is the plan inside the content bounds in collaboration.md?
+- Does the plan cross a content limit the user set in collaboration.md?
+- Does the beat repeat what the last scenes already did (the same threat, the same reassurance, an argument that ends the way the last one did) without changing anything? Name the earlier scene.
 - Is the beat static: does nothing change for the persona, or does the hand back leave them nothing they care about answering? Object only when the plan's changes and hand back show it, and say what would put something at stake.

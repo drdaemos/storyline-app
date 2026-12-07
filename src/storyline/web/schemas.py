@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from storyline.workspace import ReactionKind
+
 PROMPT_ID_MAX_LENGTH = 64
 
 
@@ -46,6 +48,11 @@ class ModelChoice(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
     model_name: str
+
+
+class ReactionRequest(BaseModel):
+    reaction: ReactionKind
+    """How the writer's latest turn landed: ``liked`` or ``flat``."""
 
 
 class UndoResult(BaseModel):

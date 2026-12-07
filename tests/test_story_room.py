@@ -34,8 +34,8 @@ from storyline.room import (
     UserMessageAdded,
     transcript_entries,
 )
-from storyline.workspace import AgendaItem
-from storyline.workspace.file_story import AGENDA_FILENAME, FileStory
+from storyline.workspace import AgendaItem, StorySetup
+from storyline.workspace.file_story import AGENDA_FILENAME, SETUP_FILENAME, FileStory
 
 DEFAULT_MODEL = "openrouter:default/model"
 LORE = "---\nsummary: The city.\nkeywords: city\n---\nBuffalo.\n"
@@ -101,7 +101,9 @@ def _summarize(event: RoomEvent) -> str:
 
 
 def _story(tmp_path) -> FileStory:
+    """A story recorded with no mechanics, so tool calls are shown as they are rather than sealed."""
     tmp_path.mkdir(exist_ok=True)
+    (tmp_path / SETUP_FILENAME).write_text(StorySetup(mechanics=()).model_dump_json(), encoding="utf-8")
     return FileStory(tmp_path)
 
 

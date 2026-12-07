@@ -10,6 +10,7 @@ import {
   listPresets,
   listStories,
   readLore,
+  react,
   readScript,
   sendPrompt,
   setModel,
@@ -140,6 +141,16 @@ describe('API client', () => {
     const calls = mockFetch(() => json({ undone: false }))
     expect(await undoLastTurn('tale')).toEqual({ undone: false })
     expect(calls[0]).toMatchObject({ url: '/api/stories/tale/undo', method: 'POST' })
+  })
+
+  it('sends a reaction to the writer\'s latest turn', async () => {
+    const calls = mockFetch(() => json({ accepted: true }, 202))
+    await react('a tale', 'flat')
+    expect(calls[0]).toMatchObject({
+      url: '/api/stories/a%20tale/reactions',
+      method: 'POST',
+      body: { reaction: 'flat' },
+    })
   })
 
   it('reads the script and the lore, encoding every name', async () => {

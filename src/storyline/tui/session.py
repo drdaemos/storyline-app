@@ -39,7 +39,7 @@ from storyline.tui.message_log import AgentReply, MessageLog
 from storyline.tui.models import MessageKind, PromptCommand, TuiConfig, TuiState
 from storyline.tui.prompt import PromptBlock
 from storyline.tui.status_line import StatusLine
-from storyline.workspace import Story, StoryLibrary, StorySelectionError, StorySetupError, Workspace, WorkspaceEditError
+from storyline.workspace import ReactionKind, Story, StoryLibrary, StorySelectionError, StorySetupError, Workspace, WorkspaceEditError
 from storyline.workspace.file_story import SEALED_DIRNAME
 
 if sys.platform == "win32":
@@ -52,6 +52,8 @@ THINKING_STATUS = "Thinking…"
 WRITING_STATUS = "Writing…"
 INTERRUPTED_NOTICE = "Interrupted."
 BUSY_NOTICE = "The agent is working · wait or press esc first."
+REACTION_WORDS: Mapping[str, ReactionKind] = {"liked": "liked", "like": "liked", "+": "liked", "flat": "flat", "meh": "flat", "-": "flat"}
+"""What /react takes, and the reaction each word means."""
 STORY_HINT = "/story <name> opens a story · /new <name> [--as <kind>] creates one · /presets lists the kinds"
 SEALED_WARNING = "Spoilers ahead: sealed files hold what the writer keeps from you on purpose."
 NEW_USAGE = "Name the story: /new <name> [--as <preset id>]"
@@ -91,6 +93,7 @@ class StorylineTui(App[None]):
         Operation.LIST_PRESETS: "/presets",
         Operation.LIST_LORE: "/lore",
         Operation.READ_LORE: "/lore",
+        Operation.REACT: "/react",
     }
     """How the terminal offers each operation: a slash command, or a key."""
 
@@ -134,6 +137,7 @@ class StorylineTui(App[None]):
                 SlashCommand(name="/script", description="Show the story text", run=self._script_command),
                 SlashCommand(name="/lore", description="List lore files, or show one with /lore <file>", run=self._lore_command),
                 SlashCommand(name="/sealed", description="Peek at sealed lore (spoilers): /sealed [file]", run=self._sealed_command),
+                SlashCommand(name="/react", description="Tell the writer how its latest turn landed: /react liked, or /react flat", run=self._react_command),
                 SlashCommand(name="/undo", description="Remove the last exchange and put your message back to edit", run=self._undo_command),
                 SlashCommand(name="/clear", description="Start a new conversation", run=self._clear_command),
                 SlashCommand(name="/quit", description="Exit Storyline", run=self._quit_command),
@@ -351,6 +355,16 @@ class StorylineTui(App[None]):
             await self._message_log.add_message(MessageKind.SYSTEM, "Removed the last exchange; your message is back in the input. Story files are unchanged.")
         else:
             await self._message_log.add_message(MessageKind.SYSTEM, "Nothing to undo.")
+
+    async def _react_command(self, argument: str) -> None:
+        room = await self._require_room()
+        if room is None:
+            return
+        reaction = REACTION_WORDS.get(argument.strip().lower())
+        if reaction is None:
+            await self._message_log.add_message(MessageKind.ERROR, "Use /react liked, or /react flat.")
+            return
+        await room.react(reaction)
 
     async def _quit_command(self, _: str) -> None:
         self.exit()

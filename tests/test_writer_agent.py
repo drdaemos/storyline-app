@@ -56,6 +56,7 @@ async def test_writer_agent_exposes_the_anchored_editing_tools(tmp_path) -> None
         "append_lore",
         "edit_lore",
         "delete_lore",
+        "write_taste",
         "set_agenda",
         "update_agenda_item",
     ]
