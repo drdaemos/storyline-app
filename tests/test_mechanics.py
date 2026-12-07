@@ -243,6 +243,24 @@ async def test_each_mechanics_snapshot_lines_come_in_mechanic_order_before_the_a
     assert prompt[1] == "Go."
 
 
+@pytest.mark.asyncio
+async def test_persona_mechanic_injects_persona_md_into_snapshot_and_truncates_long_sheets(tmp_path: Path) -> None:
+    persona = MECHANICS["persona"]
+    story = FileStory(tmp_path / "story")
+    assert await persona.snapshot_section(story) == []
+
+    await story.write_lore(filename="persona.md", content="---\nsummary: Ilse Marr.\nkeywords: ilse\n---\nSmuggler with a cracked wrist.")
+    lines = await persona.snapshot_section(story)
+    rendered = "\n".join(lines)
+    assert "persona.md" in rendered
+    assert "Smuggler with a cracked wrist." in rendered
+    assert "summary:" not in rendered
+
+    await story.write_lore(filename="persona.md", content="---\nsummary: Long.\nkeywords: k\n---\n" + ("A" * 4000))
+    truncated = "\n".join(await persona.snapshot_section(story))
+    assert "read_lore" in truncated and len(truncated) < 3000
+
+
 # Setup per turn
 
 

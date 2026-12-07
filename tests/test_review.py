@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 
 import pytest
-from pydantic_ai import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai import ModelResponse, TextPart, ThinkingPart, ToolCallPart
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -317,3 +317,47 @@ def test_the_plan_model_documents_each_field_for_the_model() -> None:
 
     assert set(schema["required"]) == {"persona_input", "actions", "hand_back"}
     assert all(property_.get("description") for property_ in schema["properties"].values())
+
+
+@pytest.mark.asyncio
+async def test_reviewer_receives_lean_snapshot_and_preloads_cited_cast_sheets(tmp_path) -> None:
+    reviewer = Reviewer()
+    story_dir = tmp_path / "story"
+    story_dir.mkdir()
+    story = await story_with(story_dir)
+    story.taste_path = tmp_path / "taste.md"
+    await story.write_taste(content="User loves naval intrigue.")
+    await story.write_agenda(items=())
+    await story.write_lore(filename="sealed/vera.md", content="---\nsummary: Vera.\nkeywords: vera\n---\nVera sells tips to the Brenner guild.")
+    await story.write_lore(filename="sealed/other.md", content="---\nsummary: Other.\nkeywords: other\n---\nUnrelated cast member.")
+
+    await run_turn(story, _writer(reviewer), "I walk up to Vera.")
+
+    [snapshot, request] = reviewer.prompts[0]
+    assert "taste.md" not in snapshot and "User loves naval intrigue." not in snapshot
+    assert "Agenda:" not in snapshot
+    assert "Available mechanics" not in snapshot
+    assert "Referenced cast sheets" in request
+    assert "sealed/vera.md" in request and "Brenner guild" in request
+    assert "Unrelated cast member." not in request
+
+
+@pytest.mark.asyncio
+async def test_reviewer_sets_reasoning_effort_and_retries_once_on_cutoff(tmp_path) -> None:
+    efforts: list[str | None] = []
+    calls = 0
+
+    def flaky_reviewer(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        efforts.append((info.model_settings or {}).get("openrouter_reasoning", {}).get("effort"))
+        if calls == 1:
+            return ModelResponse(parts=[ThinkingPart(content="Thinking too long... " * 40)], finish_reason="length")
+        return ModelResponse(parts=[TextPart(content=json.dumps({"verdict": "pass"}))])
+
+    story = await story_with(tmp_path)
+    _, outcome, [result] = await run_turn(story, writer_calling(("request_review", {"plan": PLAN}), outputs=flaky_reviewer), "I confront Vera.")
+
+    assert outcome is TurnOutcome.COMPLETED
+    assert str(result.content) == "Pass."
+    assert efforts == ["medium", "low"]

@@ -1,9 +1,11 @@
 """Tests for keeping saved conversations actionable."""
 
+import pytest
 from pydantic_ai import ModelRequest, ModelResponse, TextPart, ThinkingPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.messages import NativeToolCallPart, NativeToolReturnPart, RetryPromptPart, UserPromptPart
 
-from storyline.agent import actionable_history, without_last_turn
+from storyline.agent import actionable_history, compact_history, without_last_turn
+from storyline.agent.history import COMPACTION_EPOCH_TURNS
 
 
 def _prompt(text: str) -> ModelRequest:
@@ -145,3 +147,56 @@ def test_orphaned_native_tool_return_and_thinking_only_response_are_dropped() ->
     assert len(repaired) == 2
     assert repaired[0] == history[0]
     assert repaired[1].parts == [TextPart(content="Kept.")]
+
+
+def _turn_messages(index: int, *, large_read: bool = False) -> list[ModelRequest | ModelResponse]:
+    body = "Lore details. " * 80 if large_read else "Short lore."
+    return [
+        ModelRequest(parts=[UserPromptPart(content=[f"<story-snapshot>\nSnapshot {index}\n</story-snapshot>", f"User turn {index}"])]),
+        ModelResponse(parts=[ThinkingPart(content=f"Private thought {index}"), ToolCallPart(tool_name="read_lore", args={"filename": "city.md"}, tool_call_id=f"c{index}")]),
+        ModelRequest(parts=[ToolReturnPart(tool_name="read_lore", content=body, tool_call_id=f"c{index}")]),
+        ModelResponse(parts=[ThinkingPart(content=f"Reply thought {index}"), TextPart(content=f"Reply {index}")]),
+    ]
+
+
+def test_compact_history_leaves_incomplete_epoch_unchanged() -> None:
+    history = [message for index in range(COMPACTION_EPOCH_TURNS - 1) for message in _turn_messages(index, large_read=True)]
+
+    assert compact_history(history) == history
+
+
+def test_compact_history_compacts_completed_epochs_and_keeps_prefix_cache_stable() -> None:
+    six_turns = [message for index in range(COMPACTION_EPOCH_TURNS) for message in _turn_messages(index, large_read=True)]
+    seven_turns = [*six_turns, *_turn_messages(COMPACTION_EPOCH_TURNS, large_read=True)]
+    eight_turns = [*seven_turns, *_turn_messages(COMPACTION_EPOCH_TURNS + 1, large_read=True)]
+
+    compacted_six = compact_history(six_turns)
+    compacted_seven = compact_history(seven_turns)
+    compacted_eight = compact_history(eight_turns)
+
+    # Prefix for the completed epoch is byte-identical across turns inside the active epoch.
+    assert compacted_seven[: len(compacted_six)] == compacted_six
+    assert compacted_eight[: len(compacted_six)] == compacted_six
+    # Active epoch turns are untouched.
+    assert compacted_eight[len(compacted_six) :] == eight_turns[len(six_turns) :]
+    # Completed epoch stripped snapshots, stubbed read_lore returns, dropped old ThinkingParts, and kept tool pairing valid.
+    first_prompt = compacted_six[0].parts[0]
+    assert isinstance(first_prompt, UserPromptPart) and first_prompt.content == "User turn 0"
+    assert not any(isinstance(part, ThinkingPart) for message in compacted_six if isinstance(message, ModelResponse) for part in message.parts)
+    first_return = compacted_six[2].parts[0]
+    assert isinstance(first_return, ToolReturnPart) and "compacted" in str(first_return.content)
+    assert actionable_history(compacted_eight) == compacted_eight
+
+
+def test_compact_history_preserves_thinking_only_response_and_rejects_invalid_epoch_size() -> None:
+    history = [
+        _prompt("Turn 1"),
+        ModelResponse(parts=[ThinkingPart(content="Only thought")]),
+        _prompt("Turn 2"),
+        ModelResponse(parts=[TextPart(content="Done.")]),
+    ]
+    compacted = compact_history(history, epoch_turns=2)
+    assert compacted[1].parts == [ThinkingPart(content="Only thought")]
+
+    with pytest.raises(ValueError, match="at least 1"):
+        compact_history(history, epoch_turns=0)

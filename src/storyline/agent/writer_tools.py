@@ -10,6 +10,7 @@ from functools import partial
 from pydantic import BaseModel, Field, ValidationError
 from pydantic_ai import FunctionToolset, RunContext, ToolFailed
 
+from storyline.agent.prose_advisory import prose_advisory
 from storyline.mechanics import Mechanic, MechanicError, resolve_mechanics
 from storyline.workspace import (
     AgendaItem,
@@ -34,6 +35,8 @@ SCRIPT_WRITING_TOOL_NAMES = frozenset({"append_to_script", "edit_script"})
 LORE_WRITING_TOOL_NAMES = frozenset({"write_lore", "append_lore", "edit_lore", "delete_lore"})
 AGENDA_TOOL_NAMES = frozenset({"set_agenda", "update_agenda_item"})
 """Tools grouped by what they change, so an interface knows what to show again after one runs."""
+_SEALED_MARK = " (sealed, hidden from the user)"
+_ADVISORY_CHAR_PREFILTER = 600
 
 
 @WRITER_TOOLSET.tool
@@ -44,9 +47,12 @@ async def append_to_script(ctx: RunContext[Story], text: str) -> str:
         text: The new text only. Start it with a blank line to begin a new paragraph.
     """
     try:
-        return _describe("Appended to", await ctx.deps.append_script(text=text))
+        earlier = await ctx.deps.read_script() if len(text) >= _ADVISORY_CHAR_PREFILTER else ""
+        description = _describe("Appended to", await ctx.deps.append_script(text=text))
     except WorkspaceEditError as error:
         raise ToolFailed(str(error)) from error
+    advisory = prose_advisory(text, earlier_script=earlier)
+    return f"{description}\n\n{advisory}" if advisory else description
 
 
 @WRITER_TOOLSET.tool
@@ -60,9 +66,12 @@ async def edit_script(ctx: RunContext[Story], find: str, replace: str) -> str:
         replace: The text that takes its place.
     """
     try:
-        return _describe("Edited", await ctx.deps.replace_in_script(find=find, replace=replace))
+        earlier = await ctx.deps.read_script() if len(replace) >= _ADVISORY_CHAR_PREFILTER else ""
+        description = _describe("Edited", await ctx.deps.replace_in_script(find=find, replace=replace))
     except WorkspaceEditError as error:
         raise ToolFailed(str(error)) from error
+    advisory = prose_advisory(replace, earlier_script=earlier.replace(find, "", 1)) if earlier else None
+    return f"{description}\n\n{advisory}" if advisory else description
 
 
 @WRITER_TOOLSET.tool
@@ -94,7 +103,7 @@ async def list_lore(ctx: RunContext[Story]) -> str:
     lines = ["Lore files:"]
     for lore_file in lore_files:
         summary = lore_file.summary or "Invalid or missing summary"
-        lines.append(f"- {lore_file.filename}: {summary}")
+        lines.append(f"- {lore_file.filename}{_SEALED_MARK if lore_file.sealed else ''}: {summary}")
     return "\n".join(lines)
 
 

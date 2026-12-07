@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 
 import pytest
-from pydantic_ai import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai import ModelResponse, TextPart, ThinkingPart, ToolCallPart
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -245,3 +245,39 @@ async def test_a_story_without_the_reader_has_no_reading_tool(tmp_path) -> None:
     await run_turn(story, FunctionModel(respond))
 
     assert "request_reading" not in seen[0]
+
+
+@pytest.mark.asyncio
+async def test_reader_includes_taste_profile_when_present_and_retries_cutoff(tmp_path) -> None:
+    reader = Reader()
+    story_dir = tmp_path / "story"
+    story_dir.mkdir()
+    story = await story_with(story_dir, preset="co-writing", mechanics=("reader",))
+    story.taste_path = tmp_path / "taste.md"
+    await story.write_taste(content="Prefers grim maritime trade details and plain prose.")
+
+    await run_turn(story, _writer(reader), "Pitch me something.")
+
+    [request] = reader.prompts[0]
+    assert "enjoy or dislike" in request
+    assert "grim maritime trade details" in request
+
+    efforts: list[str | None] = []
+    calls = 0
+
+    def flaky_reader(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        if any(tool.name == "request_reading" for tool in info.function_tools):
+            if not tool_returns(messages[-1:]):
+                return ModelResponse(parts=[ToolCallPart(tool_name="request_reading", args={"text": PITCH}, tool_call_id="c1")])
+            return ModelResponse(parts=[TextPart(content="Done.")])
+        calls += 1
+        efforts.append((info.model_settings or {}).get("openrouter_reasoning", {}).get("effort"))
+        if calls == 1:
+            return ModelResponse(parts=[ThinkingPart(content="Overthinking... " * 40)], finish_reason="length")
+        return ModelResponse(parts=[TextPart(content=json.dumps(READING))])
+
+    _, outcome, [result] = await run_turn(story, FunctionModel(flaky_reader), "Try again.")
+    assert outcome is TurnOutcome.COMPLETED
+    assert "hooked" in str(result.content)
+    assert efforts == ["low", "minimal"]

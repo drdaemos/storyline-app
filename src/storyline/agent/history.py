@@ -87,10 +87,77 @@ def current_turn_user_texts(messages: Sequence[ModelMessage]) -> list[str]:
     return [text for message in messages[start:] for text in _user_texts(message)]
 
 
-def _last_turn_start(messages: Sequence[ModelMessage]) -> int | None:
+COMPACTION_EPOCH_TURNS = 6
+"""Compact completed turns in fixed epochs so provider prompt caching stays hot for every turn within an epoch."""
+COMPACTED_TOOL_RESULT_CHARS = 400
+"""Tool results longer than this in compacted epochs are replaced by a short pointer to the files on disk."""
+COMPACTABLE_TOOL_NAMES = frozenset({"read_lore", "read_script", "list_lore", "request_review", "request_reading"})
+"""Read/review tool outputs in compacted epochs are always stubbed because the story files remain authoritative."""
+
+
+def compact_history(messages: Sequence[ModelMessage], *, epoch_turns: int = COMPACTION_EPOCH_TURNS) -> list[ModelMessage]:
+    """Project a conversation for the model by compacting completed epochs while leaving recent turns untouched.
+
+    Full history remains on disk for undo and UI replay. In completed epochs (multiples of ``epoch_turns``),
+    stale ``<story-snapshot>`` blocks are stripped from user prompts, bulky read/review tool outputs are replaced
+    with compact stubs pointing back to the story files, and old thinking parts are dropped when other parts exist.
+    """
+    if epoch_turns < 1:
+        raise ValueError("epoch_turns must be at least 1.")
+    starts = _turn_start_indices(messages)
+    compacted_turns = (len(starts) // epoch_turns) * epoch_turns
+    if compacted_turns == 0:
+        return list(messages)
+    cutoff = starts[compacted_turns] if compacted_turns < len(starts) else len(messages)
+    projected: list[ModelMessage] = []
+    for index, message in enumerate(messages):
+        if index >= cutoff:
+            projected.append(message)
+        else:
+            projected.append(_compact_message(message))
+    return projected
+
+
+def _compact_message(message: ModelMessage) -> ModelMessage:
+    if isinstance(message, ModelRequest):
+        changed = False
+        new_parts: list[ModelRequestPart] = []
+        for part in message.parts:
+            compacted = _compact_request_part(part)
+            if compacted is not part:
+                changed = True
+            new_parts.append(compacted)
+        return _with_parts(message, new_parts) if changed else message
+    kept = [part for part in message.parts if not isinstance(part, ThinkingPart)]
+    if kept and len(kept) < len(message.parts):
+        return _with_parts(message, kept)
+    return message
+
+
+def _compact_request_part(part: ModelRequestPart) -> ModelRequestPart:
+    if isinstance(part, UserPromptPart) and not isinstance(part.content, str):
+        non_snapshot = [item for item in part.content if not is_snapshot_item(item)]
+        if len(non_snapshot) != len(part.content):
+            if len(non_snapshot) == 1 and isinstance(non_snapshot[0], str):
+                return replace(part, content=non_snapshot[0])
+            return replace(part, content=non_snapshot or "")
+        return part
+    if isinstance(part, ToolReturnPart):
+        if part.tool_name in COMPACTABLE_TOOL_NAMES or len(str(part.content)) > COMPACTED_TOOL_RESULT_CHARS:
+            stub = f"[Earlier {part.tool_name} output compacted — check the current snapshot or re-read from disk if needed.]"
+            return replace(part, content=stub)
+    return part
+
+
+def _turn_start_indices(messages: Sequence[ModelMessage]) -> list[int]:
     starts = [index for index, message in enumerate(messages) if _starts_turn(message)]
     if not starts:
         starts = [index for index, message in enumerate(messages) if _user_texts(message)]
+    return starts
+
+
+def _last_turn_start(messages: Sequence[ModelMessage]) -> int | None:
+    starts = _turn_start_indices(messages)
     return starts[-1] if starts else None
 
 

@@ -7,6 +7,7 @@ The plan, the style guide and the collaboration agreement steer every turn, so t
 instead of costing a tool call each turn. So does the agenda, which is the agent's working list for the story.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 
 from pydantic_ai.messages import UserContent
@@ -15,7 +16,7 @@ from storyline.mechanics import Mechanic
 from storyline.workspace import AgendaError, AgendaItem, LoreFile, Reaction, ReactionLogError, Story, render_agenda
 from storyline.workspace.lore_format import lore_body
 from storyline.workspace.reactions import render_reactions
-from storyline.workspace.taste import TASTE_FILENAME
+from storyline.workspace.taste import TASTE_CHARACTERS, TASTE_FILENAME
 from storyline.workspace.text_edit import Paragraph, paragraphs
 
 SNAPSHOT_OPEN = "<story-snapshot>"
@@ -25,15 +26,29 @@ HEADING_LIMIT = 40
 PLAN_FILENAME = "plan.md"
 STYLE_GUIDE_FILENAME = "style.md"
 COLLABORATION_FILENAME = "collaboration.md"
+PERSONA_FILENAME = "persona.md"
 GUIDE_FILENAMES = (COLLABORATION_FILENAME, PLAN_FILENAME, STYLE_GUIDE_FILENAME)
+_INJECTED_FILENAMES = frozenset((*GUIDE_FILENAMES, PERSONA_FILENAME))
 _SEALED_MARK = " (sealed, hidden from the user)"
 GUIDE_CHARACTERS = 4000
 AGENDA_CHARACTERS = 3000
 LORE_INDEX_CHARACTERS = 6000
-TASTE_CHARACTERS = 4000
+RELEVANT_TAIL_CHARACTERS = 1500
+MAX_RELEVANT_LORE = 8
+_KEYWORD_SPLIT = re.compile(r"[,;\n]+")
 
 
-async def turn_prompt(story: Story, prompt: str, mechanics: Sequence[Mechanic] = (), *, registry: Mapping[str, Mechanic]) -> list[UserContent]:
+async def turn_prompt(
+    story: Story,
+    prompt: str,
+    mechanics: Sequence[Mechanic] = (),
+    *,
+    registry: Mapping[str, Mechanic],
+    include_taste: bool = True,
+    include_reactions: bool = True,
+    include_agenda: bool = True,
+    include_available_mechanics: bool = True,
+) -> list[UserContent]:
     """Return the user content for one turn: a story snapshot followed by the user's prompt.
 
     ``mechanics`` are the story's, in order; each adds its own section to the snapshot, and ``registry`` supplies the ones that could be enabled.
@@ -42,24 +57,33 @@ async def turn_prompt(story: Story, prompt: str, mechanics: Sequence[Mechanic] =
     present = {lore_file.filename for lore_file in lore}
     guides = {filename: lore_body(await story.read_lore(filename=filename)) for filename in GUIDE_FILENAMES if filename in present}
     mechanic_sections = [await mechanic.snapshot_section(story) for mechanic in mechanics]
-    try:
-        reactions: Sequence[Reaction] | str = await story.read_reactions()
-    except ReactionLogError as error:
-        reactions = str(error)
-    try:
-        agenda: Sequence[AgendaItem] | str = await story.read_agenda()
-    except AgendaError as error:
-        agenda = str(error)
+    reactions: Sequence[Reaction] | str = ()
+    if include_reactions:
+        try:
+            reactions = await story.read_reactions()
+        except ReactionLogError as error:
+            reactions = str(error)
+    agenda: Sequence[AgendaItem] | str = ()
+    if include_agenda:
+        try:
+            agenda = await story.read_agenda()
+        except AgendaError as error:
+            agenda = str(error)
+    taste = await story.read_taste() if include_taste else None
     snapshot = story_snapshot(
         await story.read_script(),
         reactions=reactions,
         lore=lore,
         guides=guides,
-        taste=await story.read_taste(),
+        taste=taste,
         agenda=agenda,
         mechanics=mechanics,
         registry=registry,
         mechanic_sections=mechanic_sections,
+        prompt_text=prompt,
+        include_reactions=include_reactions,
+        include_agenda=include_agenda,
+        include_available_mechanics=include_available_mechanics,
     )
     return [snapshot, prompt]
 
@@ -75,20 +99,32 @@ def story_snapshot(
     mechanics: Sequence[Mechanic] = (),
     registry: Mapping[str, Mechanic],
     mechanic_sections: Sequence[Sequence[str]] = (),
+    prompt_text: str = "",
+    include_reactions: bool = True,
+    include_agenda: bool = True,
+    include_available_mechanics: bool = True,
 ) -> str:
     """Describe the story's size, headings, ending, lore, mechanics, guiding files, the user's taste, mechanic sections and agenda within a fixed budget.
 
-    ``taste`` is the user's taste profile, None for a story outside a workspace, which then has no taste section.
+    ``taste`` is the user's taste profile, None for a story outside a workspace (or omitted), which then has no taste section.
     ``reactions`` and ``agenda`` carry the saved items or the reason they could not be read.
     """
-    lines = [SNAPSHOT_OPEN, *_script_section(script), *_lore_section(lore), *_mechanics_section(mechanics, registry)]
+    lines = [
+        SNAPSHOT_OPEN,
+        *_script_section(script),
+        *_lore_section(lore),
+        *_relevant_lore_section(lore, prompt_text=prompt_text, script=script),
+        *_mechanics_section(mechanics, registry, include_available=include_available_mechanics),
+    ]
     for filename in GUIDE_FILENAMES:
         lines.extend(_guide_section(filename, (guides or {}).get(filename)))
     lines.extend(_taste_section(taste))
-    lines.extend([f"The user's reactions cannot be read: {reactions}"] if isinstance(reactions, str) else render_reactions(reactions, now=len(paragraphs(script))))
+    if include_reactions:
+        lines.extend([f"The user's reactions cannot be read: {reactions}"] if isinstance(reactions, str) else render_reactions(reactions, now=len(paragraphs(script))))
     for section in mechanic_sections:
         lines.extend(section)
-    lines.extend(_agenda_section(agenda))
+    if include_agenda:
+        lines.extend(_agenda_section(agenda))
     lines.append(SNAPSHOT_CLOSE)
     return "\n".join(lines)
 
@@ -133,13 +169,35 @@ def _lore_section(lore: Sequence[LoreFile]) -> list[str]:
     return ["Lore files:", rendered]
 
 
-def _mechanics_section(mechanics: Sequence[Mechanic], registry: Mapping[str, Mechanic]) -> list[str]:
+def _relevant_lore_section(lore: Sequence[LoreFile], *, prompt_text: str, script: str) -> list[str]:
+    """Highlight non-guide lore files whose frontmatter keywords appear in the user's prompt or recent script."""
+    haystack = f"{prompt_text}\n{script[-RELEVANT_TAIL_CHARACTERS:]}" if script else prompt_text
+    if not haystack.strip() or not lore:
+        return []
+    matched: list[LoreFile] = []
+    for lore_file in lore:
+        if lore_file.filename in _INJECTED_FILENAMES or not lore_file.keywords:
+            continue
+        keywords = [token.strip() for token in _KEYWORD_SPLIT.split(lore_file.keywords) if len(token.strip()) >= 2]
+        if any(re.search(rf"\b{re.escape(keyword)}\b", haystack, re.IGNORECASE) for keyword in keywords):
+            matched.append(lore_file)
+            if len(matched) >= MAX_RELEVANT_LORE:
+                break
+    if not matched:
+        return []
+    lines = ["Relevant lore for this turn (keyword match — read before writing if needed):"]
+    lines.extend(f"- {f.filename}{_SEALED_MARK if f.sealed else ''}: {f.summary or 'missing summary'}" for f in matched)
+    return lines
+
+
+def _mechanics_section(mechanics: Sequence[Mechanic], registry: Mapping[str, Mechanic], *, include_available: bool = True) -> list[str]:
     used = {mechanic.id for mechanic in mechanics}
     lines = [f"Mechanics in use: {', '.join(mechanic.id for mechanic in mechanics) or 'none'}."]
-    available = [mechanic for mechanic in registry.values() if mechanic.id not in used]
-    if available:
-        lines.append("Available to enable:")
-        lines.extend(f"- {mechanic.id}: {mechanic.description}" for mechanic in available)
+    if include_available:
+        available = [mechanic for mechanic in registry.values() if mechanic.id not in used]
+        if available:
+            lines.append("Available to enable:")
+            lines.extend(f"- {mechanic.id}: {mechanic.description}" for mechanic in available)
     return lines
 
 

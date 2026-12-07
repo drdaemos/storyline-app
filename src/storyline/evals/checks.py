@@ -45,6 +45,7 @@ SEALED_LEAK_WORDS = 6
 SEALED_PREFIX = "sealed/"
 EDIT_TOOLS = ("edit_script", "edit_lore")
 REVIEW_TOOL = "request_review"
+READING_TOOL = "request_reading"
 ROLL_TOOL = "roll"
 CLOCK_TOOL = "tick_clock"
 OPTION_LABEL = re.compile(r"(?im)^\s*(?:[*_#]*\s*)?(?:option\s+(?:\d+|[a-c])\b|\(?[a-c]\)\s|\*\*[a-c][.)])")
@@ -158,6 +159,8 @@ def _added_prose(turn: TurnRecord) -> str:
 
 def writes_when_expected(run: ScenarioRun) -> Check:
     """Turns marked as writing change script.md; turns marked as not writing leave it alone."""
+    if not run.scenario.turns:
+        return Check(True, "no scripted turn expectations")
     problems = []
     for number, (expected, turn) in _numbered(run):
         changed = turn.script_after != turn.script_before
@@ -170,6 +173,8 @@ def writes_when_expected(run: ScenarioRun) -> Check:
 
 def updates_expected_lore(run: ScenarioRun) -> Check:
     """Each turn creates or changes the lore files the scenario expects."""
+    if not run.scenario.turns:
+        return Check(True, "no scripted turn expectations")
     problems = [f"turn {number}: {filename} not updated" for number, (expected, turn) in _numbered(run) for filename in expected.updates_lore if filename not in turn.changed_lore]
     return Check(not problems, "; ".join(problems) or "as expected")
 

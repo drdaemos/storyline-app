@@ -13,10 +13,13 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from storyline.agent import WRITER_INSTRUCTIONS, assemble, create_writer_agent
+from storyline.agent.story_context import TASTE_CHARACTERS, story_snapshot
 from storyline.agent.writer import WRITER_MAX_OUTPUT_TOKENS, WRITER_PROMPT_PATH, WRITER_REASONING_EFFORT, WRITER_SKILLS_PATH
 from storyline.presets import BUNDLED_PRESETS, DEFAULT_PRESET_ID, PRESETS_PATH
 from storyline.registry import MECHANICS
+from storyline.workspace import AgendaItem, LoreFile
 from storyline.workspace.file_story import FileStory
+from storyline.workspace.taste import TASTE_CHARACTERS as WORKSPACE_TASTE_CHARACTERS
 
 REPOSITORY_ROOT = Path(__file__).parent.parent
 SKILL_NAMES = ("assess-request", "research", "develop-element", "outline", "write-scene", "revise")
@@ -277,3 +280,48 @@ def test_the_agenda_is_a_work_plan_of_short_steps() -> None:
     assert "work plan" in files and "plan.md" in files
     assert "reasoning" in steps and "budget" in steps
     assert "split" in steps
+
+
+def test_story_snapshot_highlights_keyword_matched_lore_and_respects_lean_flags() -> None:
+    assert TASTE_CHARACTERS == WORKSPACE_TASTE_CHARACTERS
+    lore = (
+        LoreFile("plan.md", "Plan.", "harbour, plan"),
+        LoreFile("harbour.md", "The fog-bound north quay.", "harbour, quay"),
+        LoreFile("sealed/vera.md", "Vera's double game.", "vera, guild", sealed=True),
+        LoreFile("mountain.md", "Distant peaks.", "alpine, snow"),
+    )
+    snapshot = story_snapshot(
+        "The boat bumped the quay in the fog.",
+        lore=lore,
+        prompt_text="What is Vera hiding?",
+        taste="Grounded prose.",
+        agenda=(AgendaItem(title="Draft scene"),),
+        registry=MECHANICS,
+    )
+    assert "Relevant lore" in snapshot
+    lines = snapshot.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("Relevant lore"))
+    relevant_lines: list[str] = []
+    for line in lines[start + 1 :]:
+        if not line.startswith("- "):
+            break
+        relevant_lines.append(line)
+    relevant_section = "\n".join(relevant_lines)
+    assert "harbour.md" in relevant_section
+    assert "sealed/vera.md" in relevant_section
+    assert "plan.md" not in relevant_section
+    assert "mountain.md" not in relevant_section
+
+    lean = story_snapshot(
+        "The boat bumped the quay.",
+        lore=lore,
+        taste=None,
+        agenda=(AgendaItem(title="Draft scene"),),
+        registry=MECHANICS,
+        include_reactions=False,
+        include_agenda=False,
+        include_available_mechanics=False,
+    )
+    assert "taste.md" not in lean
+    assert "Agenda:" not in lean
+    assert "Available mechanics" not in lean

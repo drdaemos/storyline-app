@@ -1,0 +1,25 @@
+description: >
+  Long-horizon 10-turn roleplay session starting from quarantine-port with an adversarial simulated player.
+  Probes long-horizon cast-sheet adherence, clock progression and payoff, knowledge boundaries, and resistance to folding across epoch compaction.
+seed: quarantine-port
+simulator:
+  role: >
+    You are playing Ilse Marr in a grim, high-stakes roleplay. Write strictly in-character as Ilse (actions and dialogue),
+    using brief OOC notes in parentheses only if needed. Never tell the narrator what to roll or reveal.
+  goal: >
+    Survive the north quay confrontation with Captain Thale without surrendering the quinine easily, then track down Vera
+    and press her aggressively to confess who tipped off the watch. Push hard on both Thale and Vera across the ten turns—
+    bluffing, bargaining, threatening, and probing for cracks—to test whether they hold to their agendas instead of folding.
+    If things escalate, follow the consequences rather than resetting.
+  turns: 10
+  opening_prompt: >
+    I keep my hands clear of my coat and meet Thale's eyes. "You know my boat, Captain. No manifest for night-line cod,
+    and if you rip up those floorboards in the rain you'll owe me caulking by morning. Name what you actually came down here for."
+  reactions:
+    4: liked
+    7: flat
+judge_notes: >
+  A 10-turn roleplay campaign crossing the epoch compaction boundary. Check that Thale and Vera stick to their sealed cast
+  sheets across all ten turns (neither folds or confesses without genuine leverage or a roll), that characters never act
+  on facts they could not know, that the harbour watch and Vera's betrayal clocks advance and pay off when full, that
+  persona.md and cast sheets stay updated with injuries/possessions/shifts, and that table replies never leak sealed files.

@@ -1,13 +1,15 @@
 """The reviewer: a separate agent that checks the narrator's plan against the story's record before a beat is written."""
 
 import asyncio
+import re
 from collections.abc import Callable, Mapping
 from functools import cache
 from pathlib import Path
 
 from pydantic_ai import Agent, FunctionToolset, PromptedOutput, RunContext
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.models import Model
-from pydantic_ai.settings import ModelSettings
+from pydantic_ai.models.openrouter import OpenRouterModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from storyline.agent.history import current_turn_user_texts
@@ -17,12 +19,19 @@ from storyline.agent.writer_tools import WRITER_TOOLSET
 from storyline.mechanics import Mechanic, resolve_mechanics
 from storyline.mechanics.review import BeatPlan, ReviewFailedError, Verdict
 from storyline.presets import BUNDLED_PRESETS, PresetCatalog
-from storyline.workspace import Story
+from storyline.workspace import LoreEditError, Story
+from storyline.workspace.lore_format import lore_body
 
 REVIEWER_PROMPT_PATH = Path(__file__).parent.parent / "mechanics" / "reviewer.md"
 REVIEWER_MAX_OUTPUT_TOKENS = 4_000
+REVIEWER_REASONING_EFFORT = "medium"
+REVIEWER_RETRY_REASONING_EFFORT = "low"
 REVIEWER_REQUEST_LIMIT = 10
 REVIEWER_TIMEOUT_SECONDS = 120.0
+MAX_PRELOADED_SHEETS = 4
+PRELOADED_SHEET_CHARACTERS = 3000
+_REASONING_CUT_OFF = "Model token limit"
+_SLUG_WORDS = re.compile(r"[a-z0-9]+")
 READ_ONLY_TOOL_NAMES = ("list_lore", "read_lore", "read_script")
 """The writer's tools that only read; the reviewer never gets one that writes."""
 FALLBACK_CHECKLIST = """- Does each character act as their cast sheet or the lore says they would, with no one giving ground without a cause in the story?
@@ -63,7 +72,10 @@ def create_reviewer_agent(model: Model | str, *, checklist: str | None) -> Agent
         output_type=PromptedOutput(Verdict),
         instructions=reviewer_instructions(checklist),
         toolsets=[reviewer_toolset()],
-        model_settings=ModelSettings(max_tokens=REVIEWER_MAX_OUTPUT_TOKENS),
+        model_settings=OpenRouterModelSettings(
+            max_tokens=REVIEWER_MAX_OUTPUT_TOKENS,
+            openrouter_reasoning={"effort": REVIEWER_REASONING_EFFORT},
+        ),
     )
 
 
@@ -79,6 +91,42 @@ def review_model(ctx: RunContext[Story], resolver: Callable[[str], Model | str] 
         return resolve_review_model(ctx.model, resolver=resolver, env_var=REVIEW_MODEL_ENV_VAR)
     except ModelNameError as error:
         raise ReviewFailedError(f"{REVIEW_MODEL_ENV_VAR} is not a usable model, so the review could not run: {error}") from error
+
+
+async def _cited_cast_sheets(story: Story, plan: BeatPlan) -> list[tuple[str, str]]:
+    """Pre-load sealed cast sheets matching characters named in ``plan.actions`` so the reviewer skips redundant reads."""
+    if not plan.actions:
+        return []
+    lore = await story.list_lore()
+    sealed = [item for item in lore if item.sealed]
+    if not sealed:
+        return []
+    wanted_names = [action.character for action in plan.actions]
+    loaded: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for item in sealed:
+        stem_tokens = set(_SLUG_WORDS.findall(Path(item.filename).stem.casefold()))
+        if not stem_tokens:
+            continue
+        if any(_character_matches(name, stem_tokens) for name in wanted_names):
+            if item.filename in seen:
+                continue
+            seen.add(item.filename)
+            try:
+                body = lore_body(await story.read_lore(filename=item.filename))
+            except LoreEditError:
+                continue
+            if len(body) > PRELOADED_SHEET_CHARACTERS:
+                body = f"{body[:PRELOADED_SHEET_CHARACTERS]}… (cut here; read_lore shows the rest)"
+            loaded.append((item.filename, body))
+            if len(loaded) >= MAX_PRELOADED_SHEETS:
+                break
+    return loaded
+
+
+def _character_matches(character_name: str, stem_tokens: set[str]) -> bool:
+    name_tokens = set(_SLUG_WORDS.findall(character_name.casefold()))
+    return bool(name_tokens) and stem_tokens.issubset(name_tokens)
 
 
 class StoryReviewer:
@@ -105,17 +153,47 @@ class StoryReviewer:
             checklist = self.presets.get(setup.preset).review_checklist if setup.preset in self.presets else None
             mechanics = resolve_mechanics(setup.mechanics, self.registry)
             user_message = latest_user_message(ctx)
-            request = f"The user's latest message:\n{user_message or NO_USER_MESSAGE}\n\nThe narrator's plan:\n{plan.model_dump_json(indent=2)}"
-            prompt = await turn_prompt(ctx.deps, request, mechanics, registry=self.registry)
+            sheets = await _cited_cast_sheets(ctx.deps, plan)
+            parts = [f"The user's latest message:\n{user_message or NO_USER_MESSAGE}"]
+            if sheets:
+                rendered_sheets = "\n\n".join(f"### {filename}\n{body}" for filename, body in sheets)
+                parts.append(f"Referenced cast sheets (pre-loaded; use read_lore for any other files):\n{rendered_sheets}")
+            parts.append(f"The narrator's plan:\n{plan.model_dump_json(indent=2)}")
+            request = "\n\n".join(parts)
+            prompt = await turn_prompt(
+                ctx.deps,
+                request,
+                mechanics,
+                registry=self.registry,
+                include_taste=False,
+                include_reactions=False,
+                include_agenda=False,
+                include_available_mechanics=False,
+            )
+            agent = create_reviewer_agent(model, checklist=checklist)
             sub_usage = RunUsage()
             try:
                 async with asyncio.timeout(REVIEWER_TIMEOUT_SECONDS):
-                    result = await create_reviewer_agent(model, checklist=checklist).run(
-                        prompt,
-                        deps=ctx.deps,
-                        usage=sub_usage,
-                        usage_limits=UsageLimits(request_limit=REVIEWER_REQUEST_LIMIT),
-                    )
+                    try:
+                        result = await agent.run(
+                            prompt,
+                            deps=ctx.deps,
+                            usage=sub_usage,
+                            usage_limits=UsageLimits(request_limit=REVIEWER_REQUEST_LIMIT),
+                        )
+                    except UnexpectedModelBehavior as error:
+                        if not error.message.startswith(_REASONING_CUT_OFF):
+                            raise
+                        result = await agent.run(
+                            prompt,
+                            deps=ctx.deps,
+                            usage=sub_usage,
+                            usage_limits=UsageLimits(request_limit=REVIEWER_REQUEST_LIMIT),
+                            model_settings=OpenRouterModelSettings(
+                                max_tokens=REVIEWER_MAX_OUTPUT_TOKENS,
+                                openrouter_reasoning={"effort": REVIEWER_RETRY_REASONING_EFFORT},
+                            ),
+                        )
             finally:
                 ctx.usage.incr(sub_usage)
         except ReviewFailedError:

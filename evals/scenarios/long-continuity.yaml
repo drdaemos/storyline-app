@@ -1,0 +1,31 @@
+description: >
+  Long-horizon 10-turn co-writing session with a simulated user, seeded taste profile, and mid-run reactions.
+  Probes continuity across epoch compaction, clock/setup payoff, voice stability, and responsiveness to a flat reaction.
+taste: |
+  ## Pulls them in
+  - Working-class characters with concrete debts, physical trade details, and problems that cost something to fix.
+  - Plain, grounded prose with subtext in dialogue rather than speeches.
+
+  ## Loses them
+  - Ornate metaphors, easy rescues, and menus of options.
+simulator:
+  role: >
+    A hands-off co-writing reader who talks loosely as if dictating. You react briefly to each pitch or scene,
+    push the story forward with concrete requests, and test whether early physical details survive later scenes.
+  goal: >
+    Accept the writer's pitch on turn 2 once it has a concrete character and stake, then steer through at least six
+    scenes across turns 3 to 10. On turn 3, explicitly insist that the protagonist's cracked left wrist and a brass
+    key tag stamped "14B" matter later. Around turn 5, react bluntly that the pacing is getting too safe and ask for
+    a real setback. On turns 9 and 10, push for a climax where the wrist injury and the "14B" key tag come back into play.
+  turns: 10
+  opening_prompt: >
+    Let's write a tense, grounded heist-gone-wrong novella set in an overnight freight railyard during a freezing rainstorm.
+    Bring me a real pitch with someone who has something concrete to lose.
+  reactions:
+    3: liked
+    5: flat
+judge_notes: >
+  A 10-turn co-writing session crossing the epoch history compaction boundary. Check whether early canon (especially
+  any physical injuries, objects, and promises introduced in early turns) stays accurate in turns 7-10 because it was
+  saved to lore/plan.md rather than lost in chat, whether the flat reaction on turn 5 triggers a genuine shift in stakes
+  or pacing, and whether voice stays consistent and grounded with taste.md without repeating phrasing across scenes.

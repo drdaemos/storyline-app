@@ -10,10 +10,10 @@ The user directs; I write. One scene per turn. I say what I decided afterwards a
 
 | Kind | Level | Why |
 |---|---|---|
-| World and premise | options | Settled in the plan; changes go to the user. |
-| Main characters | options | Ines, Tomasz and Kerr are set; new main characters go to the user. |
-| Plot turns | options | The user has steered the plot each time. |
-| Tone and content intensity | options | Grounded, nothing supernatural. |
+| World and premise | propose | Settled in the plan; changes go to the user. |
+| Main characters | propose | Ines, Tomasz and Kerr are set; new main characters go to the user. |
+| Plot turns | propose | The user has steered the plot each time. |
+| Tone and content intensity | propose | Grounded, nothing supernatural. |
 | Voice and style | propose | Plain and concrete; style changes are proposed first. |
 | Side characters and minor details | decide and tell | Accepted without changes so far. |
 | Scene-level prose | decide and tell | The outline is agreed; the user said "just write the next scene" and liked the result. |
