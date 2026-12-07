@@ -13,7 +13,7 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from storyline.agent import WRITER_INSTRUCTIONS, assemble, create_writer_agent
-from storyline.agent.writer import WRITER_MAX_OUTPUT_TOKENS, WRITER_PROMPT_PATH, WRITER_SKILLS_PATH
+from storyline.agent.writer import WRITER_MAX_OUTPUT_TOKENS, WRITER_PROMPT_PATH, WRITER_REASONING_EFFORT, WRITER_SKILLS_PATH
 from storyline.presets import BUNDLED_PRESETS, DEFAULT_PRESET_ID, PRESETS_PATH
 from storyline.registry import MECHANICS
 from storyline.workspace.file_story import FileStory
@@ -143,6 +143,19 @@ async def test_loading_a_skill_returns_its_instructions(tmp_path: Path, name: st
     _, body = _frontmatter(WRITER_SKILLS_PATH / name / "SKILL.md")
     assert returned
     assert body.strip().splitlines()[0] in returned[0]
+
+
+@pytest.mark.asyncio
+async def test_writer_asks_for_a_reasoning_effort_that_leaves_room_for_the_answer(tmp_path: Path) -> None:
+    observed: list[object] = []
+
+    def respond(_: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        observed.append((info.model_settings or {}).get("openrouter_reasoning"))
+        return ModelResponse(parts=[TextPart(content="Ready.")])
+
+    await create_writer_agent().run("Hi.", deps=FileStory(tmp_path), model=FunctionModel(respond))
+
+    assert observed == [{"effort": WRITER_REASONING_EFFORT}]
 
 
 @pytest.mark.asyncio
