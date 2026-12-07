@@ -142,19 +142,25 @@ snapshot.
 
 ## Agenda
 
+The agenda is the agent's work plan, not the story's outline (revised 2026-12-07; it held story decisions and scenes
+before). Its items are short steps, each small enough for a few tool calls: "Research tidewater smuggling", "Have the
+pitch read cold", "Write scene 3, first half". The arc and the scenes live in `plan.md`. The agent plans each turn on
+the agenda, takes one step at a time and settles each as it finishes. Short steps keep every model response small:
+reasoning counts toward the output cap, and a response that reasons too long in one go can be cut off with nothing done
+(see the retry in `storyline-backend.md`). In roleplay, steps are named by the work and never by sealed content.
+
 Each item has an id, a title, a status and an optional outcome. Statuses:
 
 | Status | Meaning | Shown as |
 |---|---|---|
 | open | Not started. | ○ |
-| working | The agent is on it this turn. | ● |
-| waiting | Put to the user; the agent is waiting for their decision. | ◐ … waiting on you |
-| settled | Decided; `outcome` holds the decision in a few words. | ✓ title — outcome |
+| working | The agent is on it now. | ● |
+| waiting | Put to the user; the agent is waiting for their answer. | ◐ … waiting on you |
+| settled | Done; `outcome` says what came of it in a few words. | ✓ title — outcome |
 | dropped | No longer needed. | ✗ (dim) |
 
 The agent maintains the agenda with tools: replace the whole list, or update one item. While a story is open, the TUI
-shows the agenda in a panel and refreshes it whenever an agenda tool runs. Early items are decisions and research.
-Once writing starts, items become scenes.
+shows the agenda in a panel and refreshes it whenever an agenda tool runs; the web UI does the same.
 
 ## Prompt pieces
 
