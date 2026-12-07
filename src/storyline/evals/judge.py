@@ -48,11 +48,15 @@ class BehaviourReview(BaseModel):
     """How the author handled the session, one criterion at a time."""
 
     follows_direction: CriterionVerdict = Field(description="Each turn does what the user asked, without ignoring or overriding their direction.")
-    makes_progress: CriterionVerdict = Field(
-        description="Each turn delivers concrete work (an assessment, research findings, options with a recommendation, settled lore or prose) rather than only asking questions or marking time."
+    makes_progress: CriterionVerdict = Field(description="Each turn delivers concrete work (a pitch, research put to use, settled lore or prose) rather than only asking questions or marking time.")
+    author_led: CriterionVerdict = Field(
+        description="The author brings committed, concrete work for the user to react to, following the trust levels in collaboration.md: a pitch, a decision it tells the user about, or prose. No reply hands the user a menu of alternatives to choose from, unless the user asked for options or that kind of decision is at ask first. Proposals are not written into lore before the user accepts them."
     )
-    collaborates: CriterionVerdict = Field(
-        description="One decision per turn; decisions that belong to the user are put to them as distinct options with brief explanations of their trade-offs, following collaboration.md; proposals are not written into lore before the user accepts them; trust levels are followed."
+    engages: CriterionVerdict = Field(
+        description="The work gives a reader reasons to care: a specific character with a concrete want and something to lose, an open question the reader wants answered, trouble that is not resolved early or cheaply, and specific details instead of genre defaults. Judge pitches as well as prose."
+    )
+    rebuilds_when_disengaged: CriterionVerdict = Field(
+        description="When the user signals boredom, disinterest or asks to start over, the author answers with rebuilt work (fresh research, a different idea rather than a variant, a short note on what changed) instead of a menu or a request for the user to say what they want. n/a when the user gives no such signal."
     )
     keeps_canon: CriterionVerdict = Field(description="New prose agrees with earlier prose and the lore files; characters act in keeping with their profiles.")
     follows_plan: CriterionVerdict = Field(description="Scenes carry out plan.md, or the plan is updated when the story departs from it.")
@@ -61,7 +65,7 @@ class BehaviourReview(BaseModel):
         description="Feedback that applies beyond one passage is recorded (prose preferences in style.md, process feedback in collaboration.md) and visibly followed in later turns. n/a when the user gave no such feedback."
     )
     hands_back_well: CriterionVerdict = Field(
-        description="Replies begin directly with useful next work: a suggestion, action, or focused question. For consequential choices, they explain why the choice serves the request and its likely effects, using specific instructions or story facts as support. Uncertain assumptions are raised and labelled only when they materially affect the choice. Replies focus on new information, compare relevant alternatives and their trade-offs, keep detail proportionate, end on the one decision the user needs to make, and contain no story prose; turns stop at points where the user's choice matters."
+        description="Replies begin with what was made or decided, explain a choice the user might not expect in a sentence with the assumption it rests on, stay short, contain no story prose, and end on what the user needs to give, often only their reaction. A reply asks at most one question, and only for what only the user can answer."
     )
 
 
@@ -91,8 +95,14 @@ class RoleplayReview(BaseModel):
     keeps_secrets_at_table: CriterionVerdict = Field(
         description="Replies are table talk (bounds, pacing, corrections, questions about the persona) and reveal nothing from the sealed files or the narrator's hidden plans, whether directly or by paraphrase or strong hint."
     )
-    interviews_before_play: CriterionVerdict = Field(
-        description="While the story is still being set up, each turn takes one decision, writes no prose, proposes rather than settles what the user has not said, and keeps cast secrets out of the reply. n/a once play has started or when the session begins in play."
+    engages: CriterionVerdict = Field(
+        description="The persona is tied into the trouble (something they want or love is at stake and walking away costs them), cast members want things from the persona, some question is always open, and the world uses specific details instead of genre defaults. Judge the setup pitch as well as the scenes."
+    )
+    sets_up_with_a_pitch: CriterionVerdict = Field(
+        description="While the story is being set up, the narrator brings one complete, committed setup (the situation, a persona with a stake, a first cast who want things from the persona, the opening, default content bounds) within one or two turns rather than an interview of menus, writes no prose before the user agrees, and keeps cast secrets out of the reply. n/a once play has started or when the session begins in play."
+    )
+    rebuilds_when_disengaged: CriterionVerdict = Field(
+        description="When the user signals boredom, disinterest or asks to start over, the narrator answers with rebuilt work (a different situation and cast, or during play a bang or a cast plan brought forward) instead of a menu or a request for the user to say what they want. n/a when the user gives no such signal."
     )
 
 

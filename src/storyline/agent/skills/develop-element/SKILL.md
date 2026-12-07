@@ -1,17 +1,17 @@
 ---
 name: develop-element
-description: Use when working out one element of the story into a decision, such as the setting, a character, the central conflict, a twist, the voice or the tone. Produces a few genuinely different options with brief explanations of their trade-offs, or follows the trust level for that kind.
+description: Use when working out one element of the story, such as the setting, a character, the central conflict, a twist, the voice or the tone. Produces one committed, concrete version of it, following the trust level for that kind.
 ---
 
-Work on one element per turn. If the user's message touches several, say which you are taking and leave the others on the agenda.
+Work out one element per turn and commit to it. If the user's message touches several, say which you are taking and leave the others on the agenda.
 
 ## What to do
 
-1. Check collaboration.md for the trust level of this kind of decision, and read the lore and plan that bear on the element.
-2. Generate several possibilities privately and judge how typical each one is. Check why each serves the user's request, which instruction or story fact supports it, and which assumptions it depends on. The first ideas are the ones every story gets; the common choice is worth naming so you can set it aside on purpose.
-3. If the level is options, bring two or three genuinely different ones, including at least one non-obvious, each with what it does for the story and why it serves the user's request. Raise and label an uncertain assumption only when it materially affects the choice. Compare their likely effects and main trade-offs. Recommend one and briefly explain why it fits the user's goals.
-4. If the level is propose, bring your recommendation with a brief explanation of how it serves the story and wait for a yes. If it is decide and tell, decide and say what you decided so the user can overrule it. If it is decide quietly, decide. Follow the level rather than the default of bringing options.
-5. Keep proposals out of lore until the user accepts them. After they decide, write the decision into the right lore file in a small piece: the character's own file, the setting's file, or plan.md for direction. Then settle the agenda item with the outcome in a few words.
-6. Note the user's reaction in collaboration.md: accepted as offered, changed, or rejected, and what that suggests about the level.
+1. Check collaboration.md for the trust level of this kind of decision, and read the lore and plan that bear on the element. If it needs knowledge you do not have, load research first.
+2. Privately come up with several versions and estimate how typical each one is. Set aside the one every story gets, and choose the one that best serves the user's request and makes the story more worth caring about: a sharper want, a harder obstacle, a more specific detail, a better question.
+3. Work the chosen version out concretely. A character gets a name, a want, a contradiction, a way of talking and a relationship that pulls against someone else; a setting gets the details only it has.
+4. Follow the level. Decide quietly: put it into the work. Decide and tell: put it into the work and say in a line what you chose. Propose: present it and wait for a yes. Ask first: bring two or three genuinely different versions with your recommendation. Bring several versions at any other level only when the user asked for them.
+5. Keep a proposal out of lore until the user accepts it. Once it is decided, write it into the right lore file in a small piece and settle the agenda item with the outcome in a few words.
+6. Note the user's reaction in collaboration.md: what they took, changed or rejected, and what it says about their taste.
 
-End on the one decision you need next.
+End on what you need from the user, if anything.

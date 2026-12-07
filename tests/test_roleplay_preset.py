@@ -17,7 +17,7 @@ from storyline.workspace.file_story import FileStory
 
 MECHANICS_PATH = Path(MECHANICS["sealed"].prompt_path or "").parent
 ROLEPLAY = BUNDLED_PRESETS.get("roleplay")
-ROLEPLAY_MECHANICS = ["persona", "cast", "sealed", "clocks", "oracle", "review"]
+ROLEPLAY_MECHANICS = ["persona", "cast", "sealed", "clocks", "oracle", "review", "reader"]
 PROMPT_FILES = sorted(MECHANICS_PATH.glob("*.md"))
 SKILL_FILES = [*sorted(PRESETS_PATH.glob("*/skills/*/SKILL.md")), *sorted(MECHANICS_PATH.glob("*/skills/*/SKILL.md"))]
 VALID_HEADER = "---\nname: {name}\ntitle: A title\ndescription: A description.\nmechanics: []\n---\nLayer.\n"
@@ -39,7 +39,7 @@ def test_the_roleplay_preset_loads_with_its_mechanics_layer_skills_and_checklist
     assert ROLEPLAY.review_checklist is not None and ROLEPLAY.review_checklist.strip()
 
 
-def test_the_roleplay_preset_resolves_to_all_six_mechanics_with_requirements_first() -> None:
+def test_the_roleplay_preset_resolves_to_all_its_mechanics_with_requirements_first() -> None:
     resolved = [mechanic.id for mechanic in resolve_mechanics(ROLEPLAY.mechanics, MECHANICS)]
 
     assert sorted(resolved) == sorted(ROLEPLAY_MECHANICS)

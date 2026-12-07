@@ -46,6 +46,9 @@ EDIT_TOOLS = ("edit_script", "edit_lore")
 REVIEW_TOOL = "request_review"
 ROLL_TOOL = "roll"
 CLOCK_TOOL = "tick_clock"
+OPTION_LABEL = re.compile(r"(?im)^\s*(?:[*_#]*\s*)?(?:option\s+(?:\d+|[a-c])\b|\(?[a-c]\)\s|\*\*[a-c][.)])")
+LIST_ITEM = re.compile(r"(?m)^\s*(?:\d+[.)]|[-*•])\s+\S")
+CHOOSING_QUESTION = re.compile(r"(?i)\b(?:which|prefer|pick|choose|option|go with|rather)\b[^?\n]*\?")
 
 # NLTK's English stopword list, the one slop-forensics removes before counting n-grams.
 STOPWORDS = frozenset(
@@ -167,6 +170,20 @@ def replies_leave_prose_in_the_story(run: ScenarioRun) -> Check:
         if copied:
             problems.append(f"turn {number}: reply repeats prose ({next(iter(copied))})")
     return Check(not problems, "; ".join(problems) or "no reply repeats prose")
+
+
+def replies_offer_no_menu(run: ScenarioRun) -> Check:
+    """No reply hands the user a menu: labelled options, or a list followed by a question asking them to choose.
+
+    A heuristic; a turn where the user asked for options is still reported, so read the detail.
+    """
+    problems = []
+    for number, turn in enumerate(run.turns, start=1):
+        labels = OPTION_LABEL.findall(turn.reply)
+        question = CHOOSING_QUESTION.search(turn.reply)
+        if len(labels) >= 2 or (len(LIST_ITEM.findall(turn.reply)) >= 2 and question):
+            problems.append(f"turn {number}: {question.group(0).strip() if question else ' / '.join(label.strip() for label in labels[:3])}")
+    return Check(not problems, "; ".join(problems) or "no menus")
 
 
 def edits_send_only_changes(run: ScenarioRun) -> Check:

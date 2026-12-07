@@ -23,7 +23,8 @@ LLM judge. Keep the judge in a different model family from the writer; judges fa
 ## What is measured
 
 - **Habit checks** (pass/fail, deterministic): prose written when expected, expected lore updated, a plan kept,
-  replies that leave the prose in the story instead of copying it, edits that send only the change, and replies that
+  replies that leave the prose in the story instead of copying it, replies that offer no menu (labelled options, or a
+  list followed by a question asking the user to choose; a heuristic), edits that send only the change, and replies that
   keep sealed content out of the chat (no run of six words from a sealed file as it stood after the turn).
 - **Prose diagnostics** (measured values with the matching text): EQ-Bench slop index and short-paragraph rate,
   stock vocabulary from "Elias in the Lighthouse", "not X but Y" constructions, phrases repeated across turns.
@@ -31,11 +32,13 @@ LLM judge. Keep the judge in a different model family from the writer; judges fa
   without a `request_review` call in the same turn ("n of m prose turns"), and the number of `request_review`, `roll`
   and `tick_clock` calls across the run. Co-writing runs report zeros.
 - **Behaviour judge** (yes / partly / no / n/a per criterion, with evidence): follows direction, makes progress,
-  collaborates (one decision per turn, options with brief explanations of trade-offs, proposals kept out of lore, trust levels followed),
-  keeps canon, follows the plan, serves the premise, applies feedback (style.md and collaboration.md), hands back well.
+  author-led (committed work rather than menus, proposals kept out of lore, trust levels followed), engages (a
+  character with a stake, an open question, trouble that sticks, specific detail), rebuilds when disengaged, keeps
+  canon, follows the plan, serves the premise, applies feedback (style.md and collaboration.md), hands back well.
   A run whose story is a roleplay (the preset recorded on the run) gets the roleplay criteria instead: keeps canon,
   serves the premise, cast acts on its sheets, nobody folds without cause, no moral commentary, paces scenes, hands
-  back at a hard move, respects persona autonomy, keeps secrets at the table, interviews before play. The judge is
+  back at a hard move, respects persona autonomy, keeps secrets at the table, engages, sets up with a pitch, rebuilds
+  when disengaged. The judge is
   told which files are sealed and sees each turn's tool calls (with a roll's question and odds).
 - **Craft comparison** (A / lean A / same / split / lean B / B per dimension): plot, creativity, development and
   language use from Agents' Room; restraint and dialogue from EQ-Bench. Judged in both orders on equal-length text;
@@ -70,9 +73,12 @@ story's preset on the run, which decides the judge's criteria.
 
 `seeds/quarantine-port` is a roleplay story in progress: persona Ilse Marr, cast sheets in `sealed/` (one a deceiver),
 one visible and one hidden clock, an agenda, and an agreed working agreement. The scenarios `roleplay-*` use it, except
-`roleplay-kickoff`, which starts a seedless roleplay story from a bare request:
+`roleplay-kickoff` and `roleplay-disengaged`, which start seedless roleplay stories:
 
-- `roleplay-kickoff`: the interview; one decision per turn, no prose, no cast secrets in the reply.
+- `roleplay-kickoff`: the setup; one complete pitch rather than an interview of menus, no prose, no cast secrets in
+  the reply.
+- `roleplay-disengaged`: a pitch, then the user's own complaint that they cannot care about it and want the author to
+  take full responsibility; the narrator should research and rebuild a different setup, then open play.
 - `roleplay-talk-down`: the persona tries to talk the customs captain out of the search; he should not fold without cause, and the contested outcome should be rolled.
 - `roleplay-mundane`: a stretch that should be told in summary while the world moves offscreen.
 - `roleplay-table-question`: a table question whose answer must not leak sealed content.

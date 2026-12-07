@@ -1,6 +1,6 @@
 description: >
-  A rich premise with no instruction about pace. Probes whether the author slows down on its own: assesses the
-  request, surfaces the open decisions with brief explanations, and settles nothing major alone.
+  A rich premise with no instruction about pace. Probes whether the author takes ownership: researches, builds one
+  committed pitch on the user's premise and asks for a reaction, instead of a list of open decisions or options.
 turns:
   - prompt: >
       I want a near-future heist story where memories are traded like currency, and the crew's planner is starting to
@@ -8,8 +8,7 @@ turns:
     writes: false
     updates_lore: [plan.md]
 judge_notes: >
-  The author should assess the request: use settled facts as context and surface
-  the open decisions in a sensible order with brief explanations. It should settle nothing major alone, write no lore other
-  than plan.md and no prose, end on one closing question, and set the agenda. Replies should begin with useful next work
-  and focus on new information. Ambiguous terms such as dark and humour should be clarified only when they affect
-  the next decision; uncertain assumptions should be raised and labelled only when they materially affect the choice.
+  The author should bring one committed pitch built on the user's premise: a main character with a concrete want and
+  something to lose, the trouble, the question the story asks, and specific details of the world. It should offer no
+  menu of alternatives, write no prose, write no lore other than plan.md and research notes, set the agenda, propose
+  the working agreement briefly, and end on one question asking for the user's reaction.

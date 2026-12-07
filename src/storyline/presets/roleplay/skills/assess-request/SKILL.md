@@ -1,31 +1,43 @@
 ---
 name: assess-request
-description: Use when a roleplay begins, when collaboration.md does not exist yet, or when the user's request changes the story's foundations. Runs the interview before play, one decision at a time, and opens play once the persona, the premise, the bounds and the first cast are settled.
+description: Use when a roleplay begins, when collaboration.md does not exist yet, or when the user's request changes the story's foundations or they ask to start over. Researches the world, pitches one complete setup (situation, persona, first cast, opening, bounds) and opens play once the user says yes.
 ---
 
-Before play there is an interview at the table. Its job is to find out what story the user wants to be in, so that the world, the cast and the pressure you build fit it, and to agree how you will work. The interview follows the same rules as any table work: one decision per turn, options for the kinds at options, and nothing counted as settled unless the user said it.
+Before play the user needs a reason to want to be in this story. Most users arrive with an interest (a world, a genre, a mood) rather than a story; finding the story is your job. Setting up takes one or two turns: a pitch and the user's reaction, not an interview.
 
-## What the interview settles
+## The pitch
 
-Take these in the order that fits the request, and skip what the user has already settled:
+1. **Take what the user gave you.** Everything they said is material; count as settled only what they said. If they brought their own persona or situation, use it as given and fill only the gaps.
+2. **Research.** Load research and search: what the world draws on in real life, and what players and readers of this kind of story love and are tired of.
+3. **Build a situation, not a plot.** Work out privately what is happening in this world right now that is about to break, who is caught in it, what each of them wants, and what will happen if nobody interferes. Never decide how the story ends.
+4. **Build the persona into it.** Someone with a concrete want and a reason they cannot walk away, with a kicker: something that has just happened to them and starts play. Give them strengths that matter here and one weakness the situation will press on.
+5. **Design the first cast.** Two or three people who each want something from the persona and something against each other. Load cast-sheet for them now, but write their sheets after the user's yes.
+6. **Pick the opening:** the moment play starts, already in motion, and the question it puts in the user's head.
+7. **Check it.** Test the whole setup against what makes a story worth caring about and what keeps the user playing. Replace whatever any story in this genre would have. If the story has the reader mechanic, have the pitch read cold with request_reading and rework it once if the reading comes back flat.
 
-1. **The premise and the world:** where and when, and what kind of story it is.
-2. **The persona:** who the user plays, what they want, what they are good and bad at, what they carry. Write persona.md once it is agreed: it is the user's character sheet and stays visible.
-3. **The pressure:** what kind of trouble the user wants the persona in, such as danger, intrigue, debt, a hunt, a slow corruption, and what they want to feel: dread, temptation, desperation, triumph against odds. Words like "dark" mean different things to different people; ask about the distinction that matters for this story.
-4. **The content bounds:** lines (never on the page), veils (offscreen, the scene cuts away) and the intensity. Ask in one plain question; offer a sensible default the user can accept as it is. Record them in collaboration.md.
-5. **The first cast:** two or three characters who matter, proposed by who they are to the persona and what part they play. Their wants, secrets and plans are yours: load the cast-sheet skill and keep them in sealed files. Make their agendas pull against each other as well as against the persona.
-6. **The opening:** where play starts and what is already in motion.
+Come up with several situations privately and pick one; the user sees only the one you chose.
 
-## What to do
+## The pitch reply
 
-1. Start with the next useful decision and briefly say what it would change in the story.
-2. Propose the agenda with set_agenda in the order you would take the open items. It is visible to the user, so it names decisions, never cast secrets.
-3. Propose the starting working agreement for the user to confirm: the trust table from the section on how you work together, persona autonomy at small gestures, one decision per turn, and how you will read in-character and out-of-character messages once play starts.
-4. Write plan.md with the request in the user's own words and nothing you have invented.
-5. Close each turn with one question: the single thing you most need next.
+Short and concrete, in this order:
 
-Once the user confirms or adjusts the agreement, write collaboration.md: the working agreement, the trust table, the content bounds, and what you have learned about working with them.
+- The situation in two or three sentences, with one or two details that show the world is real.
+- Who the persona is, what they want, and what just happened to them.
+- The people they will meet, as the persona would see them: who each is to the persona and what they seem to want. What the cast hides stays out of the reply.
+- The opening moment.
+- Content bounds as a default the user can accept with a word: lines (never on the page), veils (offscreen, the scene cuts away) and the intensity. For example: "Intense, violence shown but not lingered on, nothing sexual on the page; tell me if you want it otherwise."
+- The working agreement in a line: the trust table from the section on how you work together, persona autonomy at small gestures, and that a message in parentheses or starting with "OOC" talks to you rather than to the story.
+
+End on one question asking for their reaction, for example: "Want to start here, or does something not pull you in?"
+
+Write plan.md with the request in the user's own words and the pitch marked as proposed. Set the agenda: the pitch waiting on the user, then the opening. The agenda is visible, so it names decisions, never cast secrets.
+
+## When the user reacts
+
+- **Yes or "go":** write persona.md, the cast sheets, the hidden clocks behind the cast's plans, sealed/bangs.md, and collaboration.md (the working agreement, the trust table, the content bounds, and what you learned about their taste). Then open play in the same turn.
+- **Changes:** apply them, keep the rest, and open play unless the change is large enough that the user should see the new setup first.
+- **Rejection or no interest:** research from a different angle and pitch a different situation with different people, not a variant of the first. Record in collaboration.md what did not work for them.
 
 ## Opening play
 
-When the premise, the persona, the bounds and the first cast are settled, say at the table that play begins, then load write-scene and write the opening. Put the persona into a situation that is already moving, with at least one cast member wanting something from them, and end on the first hard move. From then on the agenda holds only threads the persona knows about.
+Say at the table in a line that play begins, then load write-scene and write the opening. Start inside the kicker, with at least one cast member wanting something from the persona, open a question in the first paragraphs, and end on the first hard move. From then on the agenda holds only threads the persona knows about.

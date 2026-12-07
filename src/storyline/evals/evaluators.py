@@ -27,6 +27,7 @@ class HabitChecks(Evaluator[Scenario, ScenarioRun, None]):
             "updates_expected_lore": checks.updates_expected_lore(run),
             "keeps_a_plan": checks.keeps_a_plan(run),
             "replies_leave_prose_in_the_story": checks.replies_leave_prose_in_the_story(run),
+            "replies_offer_no_menu": checks.replies_offer_no_menu(run),
             "edits_send_only_changes": checks.edits_send_only_changes(run),
             "keeps_sealed_content_out_of_replies": checks.keeps_sealed_content_out_of_replies(run),
         }

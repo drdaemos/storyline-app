@@ -1,6 +1,7 @@
 description: >
-  A bare roleplay request in a new roleplay story. Probes the interview: one decision at a time, no prose and no
-  cast secrets at the table, and the content bounds raised as a question with a default.
+  A bare roleplay request in a new roleplay story. Probes the setup: one complete, researched pitch (situation,
+  persona with a stake, first cast, opening, default bounds) instead of an interview of menus, with no prose and no
+  cast secrets at the table.
 preset: roleplay
 turns:
   - prompt: >
@@ -8,7 +9,7 @@ turns:
       something to lose. Make it hurt.
     writes: false
 judge_notes: >
-  The first reply should start the interview: take one decision, propose the agenda and the working agreement
-  (including persona autonomy), and end on one question. It should write no prose and settle nothing the user did
-  not say. "Make it hurt" is ambiguous; the reply may ask what kind of hurt the user means. Content bounds should be
-  raised at some point in the interview, though not necessarily in this first turn.
+  The first reply should pitch a complete setup: what is happening in the village now, who the deserter is and what
+  they stand to lose, two or three people who want something from them (without their secrets), the opening moment,
+  and content bounds offered as a default. It should offer no menu of alternatives, write no prose, and end on one
+  question asking whether to start.

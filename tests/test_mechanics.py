@@ -283,17 +283,17 @@ async def test_a_mechanic_enabled_during_a_turn_applies_from_the_next_turn(tmp_p
     await first.run()
 
     assert first.outcome is TurnOutcome.COMPLETED
-    assert (await story.read_setup()).mechanics == ("notes",)
+    assert (await story.read_setup()).mechanics == ("reader", "notes")
     assert all("Section of notes." not in instructions for instructions in seen.instructions)
     assert all("notes_tool" not in tools for tools in seen.tools)
-    assert session.mechanics == ()
+    assert [m.id for m in session.mechanics] == ["reader"]
 
     seen.tool_call = None
     await session.turn("Carry on.").run()
 
     assert "Section of notes." in seen.instructions[-1]
     assert "notes_tool" in seen.tools[-1]
-    assert [m.id for m in session.mechanics] == ["notes"]
+    assert [m.id for m in session.mechanics] == ["reader", "notes"]
 
 
 @pytest.mark.asyncio
@@ -344,7 +344,7 @@ async def test_enabling_a_mechanic_records_it_with_its_requirements(tmp_path: Pa
 
     await _enable(story, "needy", {**MECHANICS, "needy": _mechanic(tmp_path, "needy", requires=("sealed",))})
 
-    assert (await story.read_setup()).mechanics == ("sealed", "needy")
+    assert (await story.read_setup()).mechanics == ("reader", "sealed", "needy")
 
 
 @pytest.mark.asyncio
@@ -361,7 +361,7 @@ async def test_the_enable_result_says_it_takes_effect_from_the_next_turn(tmp_pat
 
     await create_writer_agent().run("Go.", deps=story, model=FunctionModel(respond), toolsets=[mechanic_toolset(MECHANICS)])
 
-    assert (await story.read_setup()).mechanics == ("sealed",)
+    assert (await story.read_setup()).mechanics == ("reader", "sealed")
     assert "next turn" in results[0]
 
 
