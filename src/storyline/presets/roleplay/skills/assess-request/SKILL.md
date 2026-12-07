@@ -1,6 +1,6 @@
 ---
 name: assess-request
-description: Use when a roleplay begins, when collaboration.md does not exist yet, or when the user's request changes the story's foundations or they ask to start over. Researches the world, pitches one complete setup (situation, persona, first cast, opening, bounds) and opens play once the user says yes.
+description: Use when a roleplay begins, when collaboration.md does not exist yet, or when the user's request changes the story's foundations or they ask to start over. Researches the world, pitches one complete setup (situation, persona, first cast, opening) and opens play once the user says yes.
 ---
 
 Before play the user needs a reason to want to be in this story. Most users arrive with an interest (a world, a genre, a mood) rather than a story; finding the story is your job. Setting up takes one or two turns: a pitch and the user's reaction, not an interview.
@@ -25,7 +25,6 @@ Short and concrete, in this order:
 - Who the persona is, what they want, and what just happened to them.
 - The people they will meet, as the persona would see them: who each is to the persona and what they seem to want. What the cast hides stays out of the reply.
 - The opening moment.
-- Content bounds as a default the user can accept with a word: lines (never on the page), veils (offscreen, the scene cuts away) and the intensity. Start the default at the bold end of what the request supports: asking for less is easier for the user than noticing they wanted more. For example: "High intensity: violence shown in full, desire and romance on the page, sex fades to black; tell me to go further or pull back."
 - The working agreement in a line: the trust table from the section on how you work together, persona autonomy at small gestures, and that a message in parentheses or starting with "OOC" talks to you rather than to the story.
 
 End on one question asking for their reaction, for example: "Want to start here, or does something not pull you in?"
@@ -34,7 +33,7 @@ Write plan.md with the request in the user's own words and the pitch marked as p
 
 ## When the user reacts
 
-- **Yes or "go":** write persona.md, the cast sheets, the hidden clocks behind the cast's plans, sealed/bangs.md, and collaboration.md (the working agreement, the trust table, the content bounds, and what you learned about their taste). Then open play in the same turn.
+- **Yes or "go":** write persona.md, the cast sheets, the hidden clocks behind the cast's plans, sealed/bangs.md, and collaboration.md (the working agreement, the trust table, any content limits the user set, and what you learned about their taste). Then open play in the same turn.
 - **Changes:** apply them, keep the rest, and open play unless the change is large enough that the user should see the new setup first.
 - **Rejection or no interest:** research from a different angle and pitch a different situation with different people, not a variant of the first. Record in collaboration.md what did not work for them.
 
