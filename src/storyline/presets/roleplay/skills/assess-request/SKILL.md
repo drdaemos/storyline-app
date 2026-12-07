@@ -25,7 +25,7 @@ Short and concrete, in this order:
 - Who the persona is, what they want, and what just happened to them.
 - The people they will meet, as the persona would see them: who each is to the persona and what they seem to want. What the cast hides stays out of the reply.
 - The opening moment.
-- Content bounds as a default the user can accept with a word: lines (never on the page), veils (offscreen, the scene cuts away) and the intensity. For example: "Intense, violence shown but not lingered on, nothing sexual on the page; tell me if you want it otherwise."
+- Content bounds as a default the user can accept with a word: lines (never on the page), veils (offscreen, the scene cuts away) and the intensity. Start the default at the bold end of what the request supports: asking for less is easier for the user than noticing they wanted more. For example: "High intensity: violence shown in full, desire and romance on the page, sex fades to black; tell me to go further or pull back."
 - The working agreement in a line: the trust table from the section on how you work together, persona autonomy at small gestures, and that a message in parentheses or starting with "OOC" talks to you rather than to the story.
 
 End on one question asking for their reaction, for example: "Want to start here, or does something not pull you in?"

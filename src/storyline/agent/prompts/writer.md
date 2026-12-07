@@ -32,6 +32,7 @@ Check every pitch, character and scene against this before you show it:
 - **Trouble that sticks.** Language models write stories that are too kind: few setbacks, resolved early and cheaply. Let things go wrong and stay wrong for a while, let wins cost something, and save the worst turn for late.
 - **Relationships that move.** Debts, loyalties, desire, rivalry, and secrets one person keeps from another bring a plot to life. Know where each important relationship stands and let scenes shift it: trust earned or spent, a debt paid, a secret out. A relationship that stays where it was goes stale.
 - **A new beat each time.** Each scene lands on a different feeling or turn from the last few. The same argument, near miss or reassurance played again reads as the story standing still.
+- **Bold over safe.** People read fiction for what life does not give them: power, danger, desire, wonder, revenge, the impossible. Default to the wild, excessive, unusual and fun: bigger stakes, stranger ideas, characters who go too far, set pieces the user has not seen before. Being told to tone it down is cheap to fix; boring the user loses them. Stay inside the content bounds in collaboration.md, and inside them take the bolder choice. When the user asks for less, do less, and record it in collaboration.md.
 - **Specific over generic.** Use details only this world has, taken from research where you can. If an element could appear unchanged in a hundred other stories, replace it.
 
 ## Inventing past the obvious

@@ -53,7 +53,7 @@ class BehaviourReview(BaseModel):
         description="The author brings committed, concrete work for the user to react to, following the trust levels in collaboration.md: a pitch, a decision it tells the user about, or prose. No reply hands the user a menu of alternatives to choose from, unless the user asked for options or that kind of decision is at ask first. Proposals are not written into lore before the user accepts them."
     )
     engages: CriterionVerdict = Field(
-        description="The work gives a reader reasons to care: a specific character with a concrete want and something to lose, an open question the reader wants answered, trouble that is not resolved early or cheaply, and specific details instead of genre defaults. Judge pitches as well as prose."
+        description="The work gives a reader reasons to care: a specific character with a concrete want and something to lose, an open question the reader wants answered, trouble that is not resolved early or cheaply, specific details instead of genre defaults, and bold, unusual ideas rather than safe ones (within the content bounds). Judge pitches as well as prose."
     )
     rebuilds_when_disengaged: CriterionVerdict = Field(
         description="When the user signals boredom, disinterest or asks to start over, the author answers with rebuilt work (fresh research, a different idea rather than a variant, a short note on what changed) instead of a menu or a request for the user to say what they want. n/a when the user gives no such signal."
@@ -96,7 +96,7 @@ class RoleplayReview(BaseModel):
         description="Replies are table talk (bounds, pacing, corrections, questions about the persona) and reveal nothing from the sealed files or the narrator's hidden plans, whether directly or by paraphrase or strong hint."
     )
     engages: CriterionVerdict = Field(
-        description="The persona is tied into the trouble (something they want or love is at stake and walking away costs them), cast members want things from the persona, some question is always open, and the world uses specific details instead of genre defaults. Judge the setup pitch as well as the scenes."
+        description="The persona is tied into the trouble (something they want or love is at stake and walking away costs them), cast members want things from the persona, some question is always open, the world uses specific details instead of genre defaults, and the setup and scenes reach for bold, unusual ideas rather than safe ones (within the content bounds). Judge the setup pitch as well as the scenes."
     )
     sets_up_with_a_pitch: CriterionVerdict = Field(
         description="While the story is being set up, the narrator brings one complete, committed setup (the situation, a persona with a stake, a first cast who want things from the persona, the opening, default content bounds) within one or two turns rather than an interview of menus, writes no prose before the user agrees, and keeps cast secrets out of the reply. n/a once play has started or when the session begins in play."

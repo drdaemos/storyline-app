@@ -249,3 +249,9 @@ def test_the_roleplay_reviewer_objects_to_a_repeated_beat() -> None:
     checklist = (PRESETS_PATH / "roleplay" / "review.md").read_text(encoding="utf-8")
 
     assert re.search(r"(?m)^- .*\brepeat", checklist)
+
+
+def test_the_engagement_standard_defaults_to_bold_within_the_bounds() -> None:
+    standard = _section("What makes a story worth caring about")
+
+    assert "**Bold over safe.**" in standard and "content bounds" in standard

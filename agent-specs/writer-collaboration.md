@@ -107,8 +107,10 @@ Co-writing starting levels:
 ## Verification
 
 - **Engagement standard** (core prompt): someone to care about, a question the reader needs answered, real danger
-  (list the ways out, close the easy ones), trouble that sticks, relationships that move, a new beat each time,
-  specific over generic. Checked before any pitch or scene is shown. The scene skills apply the danger and
+  (list the ways out, close the easy ones), trouble that sticks, relationships that move, a new beat each time, bold
+  over safe, specific over generic. Bold over safe (2026-12-07, the user's words: "it is better to get told to tame
+  down rather than make the user bored"): people read fiction for fantasies, so the writer defaults to the wild,
+  excessive and unusual inside the content bounds, and the default intensity starts at the bold end of the request. Checked before any pitch or scene is shown. The scene skills apply the danger and
   relationship checks per scene; the outline gives each relationship a direction over the arc.
 - **Clocks as promises** (`clocks` mechanic, both presets): setups get a clock when planted and relationships set to
   turn get one too, so payoffs are tracked; the snapshot flags clocks that have stalled.
