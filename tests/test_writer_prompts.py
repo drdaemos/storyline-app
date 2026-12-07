@@ -1,6 +1,8 @@
 """Tests for the writer's core prompt, its skills and how they are wired into the agent."""
 
 import re
+import shutil
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from storyline.presets import BUNDLED_PRESETS, DEFAULT_PRESET_ID, PRESETS_PATH
 from storyline.registry import MECHANICS
 from storyline.workspace.file_story import FileStory
 
+REPOSITORY_ROOT = Path(__file__).parent.parent
 SKILL_NAMES = ("assess-request", "research", "develop-element", "outline", "write-scene", "revise")
 
 
@@ -167,3 +170,49 @@ async def test_custom_instructions_still_replace_the_core_prompt(tmp_path: Path)
 
     assert "Variant prompt." in seen[0]
     assert WRITER_INSTRUCTIONS not in seen[0]
+
+
+# Author-led work: the writer owns engagement and brings committed work rather than menus.
+
+SETUP_SKILLS = [WRITER_SKILLS_PATH / "assess-request" / "SKILL.md", PRESETS_PATH / "roleplay" / "skills" / "assess-request" / "SKILL.md"]
+
+
+def _section(heading: str) -> str:
+    return WRITER_INSTRUCTIONS.split(f"## {heading}\n", 1)[1].split("\n## ", 1)[0]
+
+
+def test_core_prompt_sets_a_standard_for_engagement_and_a_response_to_disengagement() -> None:
+    standard = _section("What makes a story worth caring about")
+    disengaged = _section("When the user is not engaged")
+
+    assert len(re.findall(r"(?m)^- \*\*", standard)) >= 4
+    assert "research" in disengaged and re.search(r"\bmenu\b", disengaged)
+
+
+def test_trust_has_no_options_level_and_keeps_asking_for_kinds_the_user_claims() -> None:
+    levels = re.findall(r"(?m)^- ([a-z ]+):", _section("Trust"))
+
+    assert levels == ["decide quietly", "decide and tell", "propose", "ask first"]
+
+
+@pytest.mark.parametrize("preset_id", sorted(preset.id for preset in BUNDLED_PRESETS))
+def test_no_preset_starts_a_kind_of_decision_at_options(preset_id: str) -> None:
+    starting = next(sentence for sentence in BUNDLED_PRESETS.get(preset_id).layer.split("\n") if sentence.startswith("The starting kinds of decision"))
+
+    assert not re.search(r"\boptions\b", starting)
+
+
+@pytest.mark.parametrize("path", SETUP_SKILLS, ids=lambda path: path.parent.parent.parent.name)
+def test_setup_researches_and_has_the_pitch_read_cold_before_showing_it(path: Path) -> None:
+    _, body = _frontmatter(path)
+
+    assert "load research" in body.lower()
+    assert "request_reading" in body
+
+
+@pytest.mark.skipif(shutil.which("git") is None or not (REPOSITORY_ROOT / ".git").exists(), reason="needs a git checkout")
+@pytest.mark.parametrize("path", [*sorted(WRITER_SKILLS_PATH.glob("*/SKILL.md")), *sorted(PRESETS_PATH.glob("*/skills/*/SKILL.md"))], ids=lambda path: path.parent.name)
+def test_no_skill_is_ignored_by_git_so_every_one_ships(path: Path) -> None:
+    ignored = subprocess.run(["git", "check-ignore", "--quiet", str(path)], cwd=REPOSITORY_ROOT, check=False)
+
+    assert ignored.returncode == 1, f"{path} is ignored by git and would not be deployed"

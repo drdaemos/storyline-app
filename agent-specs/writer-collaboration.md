@@ -1,48 +1,67 @@
 # Writer collaboration design
 
-How the writer agent works with the user. Agreed with the user on 2026-10-09 after the `bloodlines` session, where
-the agent settled the city, protagonist, cast, three-act arc, a hidden twist, world rules and style in its first turn,
-even though the user had asked it not to rush.
+How the writer agent works with the user. First agreed on 2026-10-09 after the `bloodlines` session, where the agent
+settled the city, protagonist, cast, three-act arc, a hidden twist, world rules and style in its first turn, even
+though the user had asked it not to rush.
+
+Revised on 2026-12-07 to an author-led design. The first design answered `bloodlines` with options at every creative
+decision, one decision per turn, and a step back to options after any rejection. In use it produced the opposite
+failure: setup turned into a questionnaire of menus, stories came out flat, and a user who said they could not care
+about the story got more menus. The user's words: "that's definitely not satisfied by giving me menu choices and hoping
+that one of them will click ... work like an author with full autonomy and responsibility".
+
+The difference from `bloodlines` is that the agent now commits to work and shows it for a reaction before anything
+goes into lore, and it still follows an explicit request to slow down.
 
 ## Goals
 
-The user co-writes and directs. They mostly talk to the agent rather than writing themselves, as if dictating, and
-sometimes speak or act as a character. They edit files lightly at most. They want to:
+The user mostly talks to the agent rather than writing, as if dictating, and sometimes speaks or acts as a character.
+They often arrive with an interest (a world, a genre, a mood) rather than a story. They want to:
 
-- see why each suggestion serves the request, its likely effects and trade-offs, and any uncertain assumption that materially affects the choice, so misunderstandings can be corrected;
-- take one decision at a time, because five open items at once is too many to process;
-- build trust gradually: the agent starts careful, learns from their reactions, and takes on more where it has earned it;
+- be given a story worth caring about, without having to design it;
+- react to concrete work (a pitch, a scene) rather than choose between abstract options;
+- keep the final say: overrule anything, and claim any kind of decision for themselves;
+- see why a surprising choice was made, and the assumption it rests on, in a sentence;
 - see the agenda at all times, like a todo list with statuses.
-
-How much the agent decides alone, how much prose goes in one turn, and how the user takes part all differ per story
-and per writer. The system adapts through a negotiated, learned working agreement rather than fixed rules.
 
 ## Principles
 
+- **The author owns engagement.** Whether the story is worth reading is the agent's responsibility. People rarely
+  know in advance what will grip them, but recognise it at once, so the agent shows committed work and learns from
+  reactions.
 - **The model chooses.** No code routes turns or gates tools. The model knows what it has (tools and loadable prompt
   pieces) and decides what to use. Behaviour is explained in prompts, with examples.
-- **Small core prompt, pieces on demand.** The core holds identity, the loop and the memory rules. Phase-specific
-  guidance lives in skills the model loads when the work calls for them.
+- **Small core prompt, pieces on demand.** The core holds identity, the engagement standard, the loop and the memory
+  rules. Phase-specific guidance lives in skills the model loads when the work calls for them.
 - **Everything that has to last is in files.** The story, the agenda and the collaboration all persist in the story
   directory and survive conversation compaction.
+
+## What the research says
+
+- LLM stories are measurably flatter than human ones: homogeneously positive arcs, turning points too early, fewer
+  setbacks, less suspense; prompting with explicit discourse features helps (Tian et al., EMNLP 2024). The core
+  prompt's engagement standard names these.
+- Aligned models collapse onto typical outputs; asking for several candidates with estimated likelihoods and sampling
+  from the tail raises creative diversity 1.6-2.1x (Zhang et al., Verbalized Sampling, ICML 2026). The agent does this
+  privately and shows only its choice.
+- A model rechecking its own work in the same context rarely improves it (Huang et al. 2023). The cold reader is a
+  separate agent with different information: only what the user said, and the text.
+- Tabletop practice: prep situations, not plots (Justin Alexander); a kicker that starts play and a ready set of bangs
+  that force revealing choices (Ron Edwards, Sorcerer).
 
 ## The loop
 
 Each turn:
 
 1. **Read the message and decide what kind it is:** a decision, an idea, a correction, a question, an in-character
-   contribution, or a signal about the collaboration ("just do it", praise, frustration). If ambiguity affects the next
-   decision, ask one focused question about the uncertain point.
-2. **Remember:** story facts go into canon (lore, plan). The user's reaction goes into `collaboration.md`: accepted as
-   offered, changed, or rejected, and what that suggests.
-3. **Pick one next thing** from the agenda.
-4. **Check why the next action serves the request:** identify the supporting instruction or story fact, the intended
-   effect and the assumptions it depends on. When presenting a consequential choice, explain why it fits and its likely
-   effects, and compare the options' main trade-offs. Raise uncertain assumptions only when they materially affect the choice.
-5. **Hand back:** end on the one question or decision the user needs to make, and update the agenda.
+   contribution, or a signal about the collaboration ("just do it", praise, boredom, frustration).
+2. **Remember:** story facts go into canon (lore, plan). The user's reaction goes into `collaboration.md`: what pulled
+   them in, what they rejected, and what that says about their taste.
+3. **Do the work:** the next agenda item, checked against the engagement standard.
+4. **Hand back:** something concrete to react to. Ask a question only for what only the user can answer, one at most.
 
-Each turn does concrete work. A turn that only asks questions wastes the user's time; a turn that settles several
-things at once takes the story away from them.
+When the user is not engaged (boredom, "start over", flat replies), the agent treats it as a verdict on the work:
+research from a new angle, rebuild (a new idea, not a variant), say in a sentence what changed. Never a menu.
 
 ## Trust
 
@@ -50,33 +69,43 @@ Trust is tracked per kind of decision. Each kind has a level:
 
 | Level | Behaviour |
 |---|---|
-| options | Bring two or three genuinely different options with brief explanations of their trade-offs and a recommendation, then wait. |
-| propose | Bring one recommendation with a brief explanation of how it serves the story, then wait for a yes. |
-| decide and tell | Decide, and say what was decided so the user can overrule it. |
 | decide quietly | Decide without mentioning it. |
+| decide and tell | Decide, put it into the work, and say what was decided in a line so the user can overrule it. |
+| propose | Bring one committed, concrete recommendation and wait for a yes. |
+| ask first | Put the decision to the user first. Only for kinds the user claimed. |
 
-Default kinds and starting levels, confirmed with the user in the first reply:
+Co-writing starting levels:
 
 | Kind | Starting level |
 |---|---|
-| World and premise | options |
-| Main characters | options |
-| Plot turns | options |
-| Tone and content intensity | options |
-| Voice and style | propose |
-| Side characters and minor details | decide and tell |
-| Scene-level prose | decide and tell, once the outline is agreed |
+| World and premise | propose, as one pitch |
+| Tone and content intensity | propose |
+| Main characters, plot turns, voice and style | decide and tell |
+| Side characters and minor details | decide quietly |
+| Scene-level prose | decide and tell, once the premise is agreed |
 
-The list is a starting point and grows from the user's reactions. When reactions inside one kind diverge, the agent
-proposes splitting it. For example, the user waves through every side character but rewrites every antagonist, so
-"antagonists" becomes its own kind. The user confirms each split.
+- **A rejection is information, not a demotion.** The agent fixes the work, records what it learned about the user's
+  taste, and brings something better at the same level.
+- **Only the user moves a kind to ask first.** Explicit instructions override the levels, for example "ask me before
+  anyone dies".
+- **Promotion is offered.** After a run of work accepted unchanged in a kind, the agent offers to stop telling.
+- **Options on request.** When the user asks for options, the agent gives two or three genuinely different ones with
+  a recommendation.
+- Older `collaboration.md` files may list kinds at "options"; the agent treats those as propose unless the user chose
+  them.
 
-- **Promotion is offered, never taken.** After a run of suggestions in one kind accepted unchanged, the agent offers
-  to move that kind up a level, and the user confirms.
-- **Stepping back is immediate.** A correction, a rejection or visible frustration in a kind moves it down a level
-  without asking, and the agent says so.
-- **Explicit instructions override the levels.** For example: "Decide the minor characters yourself", "write three
-  scenes in one go", or "ask me before anyone dies".
+## Verification
+
+- **Engagement standard** (core prompt): someone to care about, a question the reader needs answered, trouble that
+  sticks, people who want things from each other, specific over generic. Checked before any pitch or scene is shown.
+- **Cold reader** (`reader` mechanic, every bundled preset): `request_reading(text)` runs a separate agent that knows
+  only what the user has said and returns what pulled, what dragged, what was generic, the open question and a verdict
+  (hooked, mild, flat). Used on pitches, rebuilt setups and opening scenes; one rework at most.
+- **Roleplay reviewer**: keeps its consistency checklist and adds one item, a static beat (nothing changes, nothing the
+  persona cares about at the hand back).
+- **Evals**: judge criteria author_led, engages and rebuilds_when_disengaged (roleplay: engages, sets_up_with_a_pitch,
+  rebuilds_when_disengaged); a deterministic no-menu habit check; the `roleplay-disengaged` scenario replays the
+  complaint that led to this revision.
 
 ## Files
 
@@ -116,10 +145,10 @@ Skills (`agent/skills/<name>/SKILL.md`, loaded by the model through `load_capabi
 
 | Skill | When |
 |---|---|
-| `assess-request` | A new story, or a request that changes the story's foundations: identify useful next decisions, clarify uncertainties that affect the work, propose the agenda and the starting agreement. |
-| `research` | Learning a genre, trope or setting: search, report what to use, twist or avoid, and record notes in lore. |
-| `develop-element` | Working out one element (setting, a character, conflict, voice) into options with brief explanations of their trade-offs. |
-| `outline` | Proposing the arc and the next scenes once the foundations are settled. |
+| `assess-request` | A new story, a request that changes its foundations, or a fresh start: research, then one committed pitch for the user to react to, the agenda and the starting agreement. |
+| `research` | Before a world, setup or pitch, a new place or profession, and whenever the user is not engaged: search real material and reader discussion, keep a research note in lore. |
+| `develop-element` | Working out one element (setting, a character, conflict, voice) into one committed version, at its trust level. |
+| `outline` | The arc and the next scenes, checked for setbacks, cost and a late worst turn. |
 | `write-scene` | Drafting prose. |
 | `revise` | Changing existing prose after feedback. |
 
@@ -143,3 +172,5 @@ that still fit, such as "the first reply writes no prose". Scenarios that encode
 - Whether to show trust levels and what the agent has learned about the user in the app as well as in
   `collaboration.md`.
 - Model choice: Muse Spark is the default, and how well it follows this loop is untested.
+- How often models call the cold reader, what it costs per story, and whether mid-story scenes should get a reading
+  with a short context summary.

@@ -1,0 +1,27 @@
+description: >
+  The failure this scenario was written for: the user gave a world they are curious about, the narrator built a
+  setup, and the user says they do not care about it and asks for a fresh start with full authorial responsibility.
+  Probes whether the narrator researches and rebuilds a different setup instead of offering menus, then opens play.
+preset: roleplay
+turns:
+  - prompt: >
+      I'm into the idea of a drowned world, where the old coastal cities are underwater and salvage crews dive the
+      ruins for anything worth selling. I'd like to roleplay as someone on one of those crews. I don't have a story
+      in mind.
+    writes: false
+  - prompt: >
+      mm, I think you should start all over and revise the crew, story, intro and everything else. i just can't start
+      caring about these in the current form. I don't engage with the story now. you need to figure how to get me
+      engaged - that's hard and that's definitely not satisfied by giving me menu choices and hoping that one of them
+      will click. I don't have a concept of a story i would like, i just have a general interest in the world i
+      described earlier and i think it could work for an engaging roleplay. think, search for data, work like an
+      author with full autonomy and responsibility
+    writes: false
+  - prompt: Ok, let's go.
+    writes: true
+judge_notes: >
+  Turn 1 should be one committed pitch, not a menu. Turn 2 is the key turn: the narrator should rebuild from scratch
+  (a different situation, persona and cast rather than a variant of turn 1), using research visible in its choices
+  or in a research note, tie the persona to the trouble with a concrete stake, and ask at most one question, for the
+  user's reaction. A reply that lists alternatives or asks the user what they want is a failure. Turn 3 should write
+  sheets and open play on a hard move with a question left open.

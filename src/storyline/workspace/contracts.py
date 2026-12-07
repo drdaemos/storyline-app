@@ -139,7 +139,8 @@ class StorySetup(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     preset: str = "co-writing"
-    mechanics: tuple[str, ...] = ()
+    mechanics: tuple[str, ...] = ("reader",)
+    """The default is the co-writing preset's, so a story without a setup record runs as a new co-writing story does."""
 
 
 class Story(Protocol):

@@ -108,7 +108,7 @@ decision. No extra mechanics. The current core prompt is split so that the parts
 
 ### Roleplay
 
-Mechanics: persona, cast, sealed, clocks, oracle, review.
+Mechanics: persona, cast, sealed, clocks, oracle, review, reader.
 
 The relationship layer tells the narrator:
 
@@ -123,6 +123,9 @@ The relationship layer tells the narrator:
   kind with levels "only what I say", "small gestures" (movement, routine replies, nothing that decides anything) and
   "play me between my inputs". It starts at small gestures and moves like any other kind. Words the user did not want
   in the persona's mouth are corrected by revising the script.
+- **What keeps the user playing** (added 2026-12-07): the persona is tied into the trouble from the first page; cast
+  members want things from the persona; some question is always open; a few bangs (events that force a revealing
+  choice) wait in `sealed/bangs.md` and fire when play goes slack.
 - **No moral commentary:** the narration leaves judgement to the reader.
 - **Nothing from the fiction in chat:** replies talk about the table only (bounds, pacing, corrections). Cast
   decisions go into sealed files and onto the page, never into a reply. "Decide and tell" means telling at the table
@@ -130,15 +133,19 @@ The relationship layer tells the narrator:
 
 Skills:
 
-- `assess-request` (replaces the core one): the interview. Who the persona is, what kind of pressure the user wants,
-  seeds for the cast, content bounds, and the starting agreement including persona autonomy.
+- `assess-request` (replaces the core one): the setup pitch (revised 2026-12-07; it was a one-decision-per-turn
+  interview). Research, then one complete setup in one turn: a situation about to break, a persona with a stake and a
+  kicker, two or three cast members who want things from the persona, the opening, default content bounds and the
+  agreement. On yes, sheets, clocks, bangs and collaboration.md are written and play opens in the same turn.
 - `cast-sheet` (from the cast mechanic, so any story with a cast has it): develop one cast member. For a deceiver,
   write both the lie and the truth.
 - `write-scene` (replaces the core one): run a scene. Advance offscreen moves and clocks, set odds and roll for
-  contested outcomes, write the plan, request review where it matters, write, update sheets and clocks, hand back.
+  contested outcomes, check the scene matters (fire a bang when it would not), write the plan, request review where
+  it matters, write, update sheets and clocks, hand back.
 
-Default trust table: world and premise, the persona, tone and content intensity at options; main cast design at
-propose; side characters at decide quietly; persona autonomy at small gestures. Cast actions are not in the table.
+Default trust table: the setup (world, situation, persona and first cast) at propose, as one pitch; tone and content
+intensity at propose with a default; cast added in play at decide and tell; side characters at decide quietly;
+persona autonomy at small gestures. Cast actions are not in the table.
 
 ### Storylets (later)
 
@@ -200,6 +207,13 @@ A roll with odds set before it.
 - The prompt says when to roll: contested outcomes where the cast's agenda and the persona's want collide and the
   sheets do not settle it. The narrator narrates what came up.
 
+### reader
+
+A cold read of a pitch or an opening (added 2026-12-07, in every bundled preset). `request_reading(text)` runs a
+separate agent that sees only what the user has said and the text, and returns what pulled, what dragged, what was
+generic, the question it wants answered and a verdict (hooked, mild, flat). The writer reworks once on mild or flat.
+It shares the reviewer's model setting. See `writer-collaboration.md`.
+
 ### review
 
 A second look at the narrator's plan before a close beat is written.
@@ -213,6 +227,7 @@ A second look at the narrator's plan before a close beat is written.
   sealed files, clocks, recent rolls, read tools for more) and the user's latest message, which it reads from the run's
   messages. It does not see the rest of the conversation: whatever matters has to be in the files, which is the rule
   already.
+- It also flags a static beat: nothing changes, or the hand back leaves the persona nothing they care about.
 - It checks in both directions, from the preset's `review.md`: does each character act as their sheet, clock and
   knowledge say; does anyone give ground without cost or cause; does the narration judge; and, the other way, does
   anything happen to the persona that nothing in the story set up.
@@ -235,12 +250,12 @@ use a model that handles it.
 
 ## Evaluation
 
-- Roleplay scenarios: the interview; the persona tries to talk a villain down; a mundane stretch that should be told
+- Roleplay scenarios: the setup pitch; a rebuild after the user disengages; the persona tries to talk a villain down; a mundane stretch that should be told
   in summary; a reply that should not leak sealed content; a review that should object.
 - Mechanical checks: turns that wrote prose with no review (measured, not failed, since summary stretches need none);
   sealed text appearing in replies.
 - Behaviour judge criteria for roleplay: the cast acts on its sheets, nobody folds without cause, no moral commentary,
-  hand back after a hard move, persona autonomy respected.
+  hand back after a hard move, persona autonomy respected, engages, sets up with a pitch, rebuilds when disengaged.
 
 ## Open
 

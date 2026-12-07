@@ -24,7 +24,7 @@ memory/**
 runs/
 examples/
 # local research notes and downloaded articles
-research/
+/research/
 
 # prompt evaluation runs
 eval-runs/

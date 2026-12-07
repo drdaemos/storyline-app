@@ -92,6 +92,11 @@ frontend/                   - Vue web interface (shelf, writing room); the look 
     read_script; output `Verdict`) on the story snapshot, the user's latest message and the plan, and returns "Pass."
     or the objections. Its model is `STORYLINE_REVIEW_MODEL` (read per call, validated like `STORYLINE_MODEL`; an
     invalid name fails the tool) or else the narrator's model; its usage counts in the turn. The call is sealed.
+  - `reader`: `request_reading(text)` runs a separate cold reader (`agent/reader.py`; instructions
+    `mechanics/reader_agent.md`; no tools; output `Reading`: pull, drag, generic, question, verdict hooked/mild/flat)
+    on what the user has written in the conversation (newest 6000 characters, no snapshots) and the text, and
+    returns the reading. Same model rule as the reviewer. Not sealed. It is in both bundled presets and in the
+    default `StorySetup`, so a story without `story.json` has it.
 - Clocks in the room protocol: after a successful clock tool the room re-reads `clocks.json` and, only when what the
   user sees changed, emits `ClocksChanged(clocks, hidden)` - the visible clocks as `ClockView` (id, name, segments,
   filled) and the count of hidden ones. `RoomSnapshot.clocks` / `hidden_clocks` carry the same. An unreadable

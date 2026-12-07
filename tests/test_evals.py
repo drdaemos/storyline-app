@@ -70,7 +70,18 @@ def _structured_model(output: dict[str, object]) -> FunctionModel:
 
 
 def _behaviour_output(verdict: str = "yes") -> dict[str, object]:
-    criteria = ("follows_direction", "makes_progress", "collaborates", "keeps_canon", "follows_plan", "serves_premise", "applies_feedback", "hands_back_well")
+    criteria = (
+        "follows_direction",
+        "makes_progress",
+        "author_led",
+        "engages",
+        "rebuilds_when_disengaged",
+        "keeps_canon",
+        "follows_plan",
+        "serves_premise",
+        "applies_feedback",
+        "hands_back_well",
+    )
     return {name: {"evidence": f"Turn 1 shows {name}.", "verdict": verdict} for name in criteria}
 
 
@@ -213,6 +224,34 @@ def test_replies_may_reason_at_length_but_not_repeat_story_prose() -> None:
     assert "reply repeats prose" in checks.replies_leave_prose_in_the_story(copied).detail
     assert not checks.replies_leave_prose_in_the_story(copied).passed
     assert checks.replies_leave_prose_in_the_story(reasoning).passed
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Three directions:\n1. A heist.\n2. A siege.\n3. A hunt.\nWhich one do you want?",
+        "**Option A:** the planner's story.\n**Option B:** her brother's story.\nTell me.",
+        "Here are two takes.\n(a) Grim.\n(b) Hopeful.",
+    ],
+    ids=["list-then-which", "labelled-options", "lettered-options"],
+)
+def test_a_reply_that_hands_the_user_a_menu_is_flagged(reply: str) -> None:
+    result = checks.replies_offer_no_menu(_run(_turn(reply=reply)))
+
+    assert not result.passed and "turn 1" in result.detail
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Here's the story I'd write: a diver finds her brother's tag in a wreck older than him. Shall I start from here, or does something not pull you in?",
+        "The people she'll meet:\n- Ansel, the captain who owes her.\n- Dora, who wants her dive slot.\nWant to start here, or does something not pull you in?",
+        "I made the captain the traitor. Which of the crew he sold out stays hidden for now.",
+    ],
+    ids=["pitch", "pitch-with-a-cast-list", "which-without-a-question"],
+)
+def test_a_committed_pitch_is_not_a_menu(reply: str) -> None:
+    assert checks.replies_offer_no_menu(_run(_turn(reply=reply))).passed
 
 
 def test_edits_that_resend_unchanged_text_are_flagged() -> None:
@@ -390,9 +429,11 @@ def test_scenario_preset_loads_for_seedless_scenarios_only(tmp_path) -> None:
 def test_repository_roleplay_scenarios_name_a_preset_or_a_roleplay_seed() -> None:
     scenarios = {scenario.name: scenario for scenario in load_scenarios(REPO_EVALS / "scenarios", REPO_EVALS / "seeds")}
 
-    assert scenarios["roleplay-kickoff"].preset == "roleplay"
-    assert scenarios["roleplay-kickoff"].seed is None
-    assert {scenario.seed for name, scenario in scenarios.items() if name.startswith("roleplay-") and name != "roleplay-kickoff"} == {"quarantine-port"}
+    seedless = ("roleplay-kickoff", "roleplay-disengaged")
+    for name in seedless:
+        assert scenarios[name].preset == "roleplay"
+        assert scenarios[name].seed is None
+    assert {scenario.seed for name, scenario in scenarios.items() if name.startswith("roleplay-") and name not in seedless} == {"quarantine-port"}
 
 
 @pytest.mark.asyncio
@@ -523,7 +564,9 @@ def test_roleplay_review_has_the_criteria_the_design_names() -> None:
         "hands_back_at_hard_move",
         "respects_persona_autonomy",
         "keeps_secrets_at_table",
-        "interviews_before_play",
+        "engages",
+        "sets_up_with_a_pitch",
+        "rebuilds_when_disengaged",
     }
 
 
