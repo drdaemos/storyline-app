@@ -32,6 +32,8 @@ class Operation(StrEnum):
     READ_SCRIPT = "read_script"
     LIST_LORE = "list_lore"
     READ_LORE = "read_lore"
+    REACT = "react"
+    """Tell the writer how its latest turn landed (liked or flat); it sees the reaction on its next turn, and the room answers with a notice."""
 
 
 class _Data(BaseModel):

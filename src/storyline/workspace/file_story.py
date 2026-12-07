@@ -20,19 +20,25 @@ from storyline.workspace.contracts import (
     ConversationHistoryError,
     LoreEditError,
     LoreFile,
+    Reaction,
+    ReactionLogError,
     Roll,
     RollLogError,
     StorySetup,
     StorySetupError,
+    TasteProfileError,
     TextEdit,
 )
 from storyline.workspace.lore_format import lore_metadata
+from storyline.workspace.reactions import with_reaction
+from storyline.workspace.taste import checked_taste
 from storyline.workspace.text_edit import TextChange, append_text, replace_unique, snippet
 
 SCRIPT_FILENAME = "script.md"
 AGENDA_FILENAME = "agenda.json"
 CLOCKS_FILENAME = "clocks.json"
 ROLLS_FILENAME = "rolls.json"
+REACTIONS_FILENAME = "reactions.json"
 CONVERSATION_HISTORY_FILENAME = ".storyline-history.json"
 STORY_SETTINGS_FILENAME = ".storyline-settings.json"
 SETUP_FILENAME = "story.json"
@@ -41,6 +47,7 @@ _LORE_NAME_RULE = "Lore filenames must be Markdown filenames beside script.md, o
 _AGENDA_ADAPTER = TypeAdapter(tuple[AgendaItem, ...])
 _CLOCKS_ADAPTER = TypeAdapter(tuple[Clock, ...])
 _ROLLS_ADAPTER = TypeAdapter(tuple[Roll, ...])
+_REACTIONS_ADAPTER = TypeAdapter(tuple[Reaction, ...])
 
 
 class StorySettings(BaseModel):
@@ -57,6 +64,8 @@ class FileStory:
     """A story package stored as one local directory."""
 
     root: Path
+    taste_path: Path | None = None
+    """Where the user's taste profile lives, shared with the other stories of the workspace; None for a story opened on its own."""
     _write_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
 
     @property
@@ -215,6 +224,52 @@ class FileStory:
         """Persist Pydantic AI messages without losing tool call details."""
         serialized_history = ModelMessagesTypeAdapter.dump_json(message_history)
         await self._locked(partial(atomic_write, self.conversation_history_path, serialized_history))
+
+    @property
+    def reactions_path(self) -> Path:
+        """Return the location of the user's reactions to the writer's turns."""
+        return self.root / REACTIONS_FILENAME
+
+    async def read_reactions(self) -> tuple[Reaction, ...]:
+        """Read the user's reactions, newest first; a story without any has none."""
+        return await self._locked(self._read_reactions)
+
+    async def record_reaction(self, *, reaction: Reaction) -> None:
+        """Add a reaction to the log under the write lock, keeping the newest ones."""
+
+        def read_change_write() -> None:
+            atomic_write(self.reactions_path, _REACTIONS_ADAPTER.dump_json(with_reaction(self._read_reactions(), reaction), indent=2))
+
+        await self._locked(read_change_write)
+
+    def _read_reactions(self) -> tuple[Reaction, ...]:
+        try:
+            serialized = self.reactions_path.read_bytes()
+        except FileNotFoundError:
+            return ()
+        try:
+            return _REACTIONS_ADAPTER.validate_json(serialized)
+        except ValidationError as error:
+            raise ReactionLogError(f"{REACTIONS_FILENAME} is not a valid reaction log: {error}") from error
+
+    async def read_taste(self) -> str | None:
+        """Return the user's taste profile; empty before it is written, None for a story outside a workspace."""
+        if self.taste_path is None:
+            return None
+        return await asyncio.to_thread(self._read_taste, self.taste_path)
+
+    async def write_taste(self, *, content: str) -> None:
+        """Replace the user's taste profile, which every story in the workspace shares."""
+        if self.taste_path is None:
+            raise TasteProfileError("This story is not in a workspace, so there is no taste profile to keep.")
+        await self._locked(partial(atomic_write, self.taste_path, checked_taste(content).encode("utf-8")))
+
+    @staticmethod
+    def _read_taste(path: Path) -> str:
+        try:
+            return path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return ""
 
     async def _locked[T](self, operation: Callable[[], T]) -> T:
         """Run a blocking write off the event loop, one at a time."""

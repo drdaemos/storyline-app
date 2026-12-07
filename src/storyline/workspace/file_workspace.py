@@ -11,6 +11,7 @@ from pydantic import BaseModel, ValidationError
 from storyline.workspace.atomic_file import atomic_write
 from storyline.workspace.contracts import StorySelectionError
 from storyline.workspace.file_story import FileStory
+from storyline.workspace.taste import TASTE_FILENAME
 
 STATE_DIRECTORY = ".storyline"
 STATE_FILENAME = "state.json"
@@ -38,6 +39,11 @@ class FileWorkspace:
         """Return the location of the workspace-level state file."""
         return self.root / STATE_DIRECTORY / STATE_FILENAME
 
+    @property
+    def taste_path(self) -> Path:
+        """Return the location of the user's taste profile, shared by every story here."""
+        return self.root / TASTE_FILENAME
+
     async def list_stories(self) -> tuple[str, ...]:
         """Return the names of every story directory, sorted."""
         return await asyncio.to_thread(self._list_stories)
@@ -51,7 +57,7 @@ class FileWorkspace:
         """Open an existing story directory."""
         if name not in await self.list_stories():
             raise StorySelectionError(f"There is no story named {name!r}.")
-        return FileStory(root=self.root / name)
+        return FileStory(root=self.root / name, taste_path=self.taste_path)
 
     async def read_active_story(self) -> str | None:
         """Return the story that was active last; unreadable state is treated as no record."""
@@ -74,7 +80,7 @@ class FileWorkspace:
             path.mkdir(parents=True)
         except FileExistsError as error:
             raise StorySelectionError(f"A story named {path.name!r} already exists.") from error
-        return FileStory(root=path)
+        return FileStory(root=path, taste_path=self.taste_path)
 
     def _read_active_story(self) -> str | None:
         try:

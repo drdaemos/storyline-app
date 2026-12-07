@@ -16,6 +16,7 @@ from storyline.web.schemas import (
     ModelChoice,
     PresetList,
     PromptRequest,
+    ReactionRequest,
     ScriptText,
     StoryCreated,
     StoryList,
@@ -78,6 +79,11 @@ def create_api_router(*, authenticator: Authenticator, service: StoryService, ke
     async def clear_conversation(story: str, user_id: user) -> Response:
         await service.clear_conversation(user_id, story)
         return Response(status_code=204)
+
+    @route(Operation.REACT, status_code=202, response_model=Accepted)
+    async def react(story: str, body: ReactionRequest, user_id: user) -> Accepted:
+        await service.react(user_id, story, body.reaction)
+        return Accepted()
 
     @route(Operation.READ_SCRIPT, response_model=ScriptText)
     async def read_script(story: str, user_id: user) -> ScriptText:

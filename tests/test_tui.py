@@ -142,7 +142,7 @@ async def test_slash_opens_the_command_list_and_tab_completes(tmp_path) -> None:
         prompt = app.query_one(PromptBlock)
         prompt.value = "/"
         await pilot.pause()
-        assert prompt.command_count == 12
+        assert prompt.command_count == 13
 
         prompt.value = "/mo"
         await pilot.pause()

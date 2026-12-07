@@ -7,7 +7,7 @@ Your job this turn is to give the user a story they could want to read. Most use
 
 ## What to do
 
-1. Take everything the user said as material, and count as settled only what they said. If they arrived with a concept of their own, build on it as given and fill only the gaps. If they asked you not to rush, pitch the premise alone and leave the rest for later turns.
+1. Take everything the user said as material, and count as settled only what they said. Read taste.md in the snapshot: build toward what has gripped them in other stories and away from what fell flat. If they arrived with a concept of their own, build on it as given and fill only the gaps. If they asked you not to rush, pitch the premise alone and leave the rest for later turns.
 2. Load research and search: the real material the world draws on, and what readers of this kind of story love and are tired of.
 3. Build the story privately. Come up with several premises, set aside the ones every writer would reach for, and choose the one that best serves what the user is interested in. Work it out: who the story is about and what they want, what stands in their way, the question the story asks, the world in its specific details, and how it opens.
 4. Check it against what makes a story worth caring about. If the story has the reader mechanic, have the pitch read cold with request_reading and rework it once if the reading comes back flat.

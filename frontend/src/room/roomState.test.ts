@@ -7,6 +7,7 @@ import {
   agendaFlag,
   applyEvent,
   applySnapshot,
+  canReact,
   clocksFlag,
   connectionLabel,
   dropOutgoing,
@@ -16,7 +17,7 @@ import {
   markOutgoing,
   outgoingLabel,
 } from './roomState'
-import type { RoomState } from './roomState'
+import type { LogEntry, RoomState } from './roomState'
 
 function snapshot(overrides: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
@@ -359,6 +360,23 @@ describe('activityLabel and isWorking', () => {
     expect(activityLabel({ activity: 'writing', toolName: null })).toBe('Writing…')
     expect(activityLabel({ activity: 'using_tool', toolName: 'read_lore' })).toBe('Using read_lore…')
     expect(isWorking({ activity: 'thinking' })).toBe(true)
+  })
+})
+
+describe('canReact', () => {
+  const writer: LogEntry = { kind: 'message', role: 'writer', text: 'The door gives.', reply_id: 'r1' }
+  const user: LogEntry = { kind: 'message', role: 'user', text: 'Open it.', reply_id: null }
+
+  it('offers a reaction once the writer has finished a reply that ends the log', () => {
+    expect(canReact({ activity: 'idle', entries: [user, writer] })).toBe(true)
+  })
+
+  it('offers none while the writer works, after another entry, or for an empty reply', () => {
+    expect(canReact({ activity: 'writing', entries: [user, writer] })).toBe(false)
+    expect(canReact({ activity: 'idle', entries: [writer, user] })).toBe(false)
+    expect(canReact({ activity: 'idle', entries: [{ kind: 'notice', level: 'info', text: 'Noted.' }] })).toBe(false)
+    expect(canReact({ activity: 'idle', entries: [{ ...writer, text: ' ' }] })).toBe(false)
+    expect(canReact({ activity: 'idle', entries: [] })).toBe(false)
   })
 })
 

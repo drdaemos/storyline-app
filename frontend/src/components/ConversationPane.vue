@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { activityLabel, agendaFlag, clocksFlag, connectionLabel, isWorking } from '@/room/roomState'
+import { activityLabel, agendaFlag, canReact, clocksFlag, connectionLabel, isWorking } from '@/room/roomState'
 import type { Room } from '@/room/useRoom'
 import AgendaCard from './AgendaCard.vue'
 import ClocksCard from './ClocksCard.vue'
@@ -16,6 +16,7 @@ const state = computed(() => props.room.state.value)
 const connection = computed(() => props.room.connection.value)
 const working = computed(() => isWorking(state.value))
 const activity = computed(() => activityLabel(state.value))
+const reactable = computed(() => canReact(state.value))
 const connectionNote = computed(() => connectionLabel(connection.value.status))
 
 const shown = usePanels()
@@ -56,6 +57,8 @@ function togglePanel(id: string): void {
       :hidden-entries="state.hiddenEntries"
       :outbox="state.outbox"
       :activity="activity"
+      :reactable="reactable"
+      @react="room.react"
     />
     <Composer
       :draft="state.draft"

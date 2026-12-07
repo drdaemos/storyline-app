@@ -10,6 +10,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Self
 from uuid import uuid4
 
@@ -58,12 +59,17 @@ from storyline.room.protocol import (
     UserMessageAdded,
 )
 from storyline.room.transcript import tool_result_summary, transcript_entries
-from storyline.workspace import AgendaError, AgendaItem, ClockError, LoreFile, Story
+from storyline.workspace import AgendaError, AgendaItem, ClockError, LoreFile, Reaction, ReactionKind, ReactionLogError, Story
+from storyline.workspace.text_edit import paragraphs
 
 logger = logging.getLogger(__name__)
 
 RESTORED_ENTRY_LIMIT = 40
 """How many of a saved conversation's latest entries a snapshot carries."""
+REACTION_NOTICES: Mapping[ReactionKind, str] = {
+    "liked": "Noted that this landed. The writer will see it on its next turn.",
+    "flat": "Noted that this fell flat. The writer will see it on its next turn.",
+}
 
 type Listener = Callable[[RoomEvent], Awaitable[None]]
 type TaskSpawner = Callable[[Coroutine[None, None, None]], object]
@@ -241,6 +247,16 @@ class StoryRoom:
         self._require_idle()
         await self._session.clear()
         await self._replace_conversation()
+
+    async def react(self, reaction: ReactionKind) -> None:
+        """Record how the writer's latest turn landed with the user; the writer sees it in the snapshot of its next turn."""
+        noted = Reaction(reaction=reaction, at_paragraph=len(paragraphs(await self.story.read_script())), at=datetime.now(UTC))
+        try:
+            await self.story.record_reaction(reaction=noted)
+        except ReactionLogError as error:
+            await self._emit(Notice(level="error", text=f"Your reaction was not saved: {error}"))
+            return
+        await self._emit(Notice(level="info", text=REACTION_NOTICES[reaction]))
 
     async def read_script(self) -> str:
         """Return the story text."""

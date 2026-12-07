@@ -102,9 +102,11 @@ cache keeps working; enabling a mechanic costs one cache miss.
 
 ### Co-writing
 
-Today's behaviour: the user directs, the agent brings ideas and writes the text, trust is negotiated per kind of
-decision. No extra mechanics. The current core prompt is split so that the parts specific to this relationship
-("The user directs…") move into this preset's layer.
+The user directs, the agent brings ideas and writes the text, trust is negotiated per kind of decision.
+
+Mechanics: clocks, reader (with sealed, which clocks requires). Clocks keep the story's promises: setups waiting for a
+payoff and relationships set to turn as well as pressure. A twist meant to surprise the user goes into a sealed file
+with a hidden clock.
 
 ### Roleplay
 
@@ -186,12 +188,17 @@ as they act, so the narrator commits to an agenda before a scene rather than inv
 
 ### clocks
 
-Named segmented counters, kept in `clocks.json`.
+Named segmented counters, kept in `clocks.json`. A clock counts a promise the story has made until it lands:
+pressure (a threat closing in), a setup that needs a payoff (the setups/payoffs idea of the CFPG paper, made general),
+or a relationship set to turn. Added on 2026-12-07 to co-writing as well.
 
-- A clock has an id, a name, a number of segments, the segments filled, whether the user sees it, and what happens
-  when it fills (a sealed text for hidden clocks).
+- A clock has an id, a name, a number of segments, the segments filled, whether the user sees it, what happens
+  when it fills (a sealed text for hidden clocks), what was planted (what the reader saw that makes the promise), and
+  where it last moved (`moved_at`, the script's paragraph count).
 - Tools: create or change a clock, tick it (with a reason; the result says when it filled and what that means),
-  remove it.
+  remove it with how its promise ended (an outcome is required).
+- The snapshot marks a clock DUE with one tick left and STALLED when the script has grown 30 paragraphs since it last
+  moved; a stalled clock asks for a decision: tick it, pay it off, or remove it.
 - The snapshot shows every clock to the agent. Interfaces show the visible clocks; hidden ones count toward the
   sealed bookmark.
 

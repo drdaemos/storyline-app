@@ -8,7 +8,7 @@ Before play the user needs a reason to want to be in this story. Most users arri
 ## The pitch
 
 1. **Take what the user gave you.** Everything they said is material; count as settled only what they said. If they brought their own persona or situation, use it as given and fill only the gaps.
-2. **Research.** Load research and search: what the world draws on in real life, and what players and readers of this kind of story love and are tired of.
+2. **Research.** Read taste.md in the snapshot for what has gripped this user in other stories and what fell flat. Load research and search: what the world draws on in real life, and what players and readers of this kind of story love and are tired of.
 3. **Build a situation, not a plot.** Work out privately what is happening in this world right now that is about to break, who is caught in it, what each of them wants, and what will happen if nobody interferes. Never decide how the story ends.
 4. **Build the persona into it.** Someone with a concrete want and a reason they cannot walk away, with a kicker: something that has just happened to them and starts play. Give them strengths that matter here and one weakness the situation will press on.
 5. **Design the first cast.** Two or three people who each want something from the persona and something against each other. Load cast-sheet for them now, but write their sheets after the user's yes.

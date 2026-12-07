@@ -56,12 +56,22 @@ Each turn:
 1. **Read the message and decide what kind it is:** a decision, an idea, a correction, a question, an in-character
    contribution, or a signal about the collaboration ("just do it", praise, boredom, frustration).
 2. **Remember:** story facts go into canon (lore, plan). The user's reaction goes into `collaboration.md`: what pulled
-   them in, what they rejected, and what that says about their taste.
+   them in, what they rejected, and what that says about their taste. A lesson that would hold in any of their stories
+   also goes into `taste.md`.
 3. **Do the work:** the next agenda item, checked against the engagement standard.
 4. **Hand back:** something concrete to react to. Ask a question only for what only the user can answer, one at most.
 
-When the user is not engaged (boredom, "start over", flat replies), the agent treats it as a verdict on the work:
-research from a new angle, rebuild (a new idea, not a variant), say in a sentence what changed. Never a menu.
+When the user is not engaged (boredom, "start over", a flat reaction, flat replies), the agent treats it as a verdict
+on the work: research from a new angle, rebuild (a new idea, not a variant), say in a sentence what changed. Never a
+menu.
+
+## Reactions
+
+Added on 2026-12-07. The user can mark the writer's latest turn as liked or flat with one click (web buttons under the
+reply, `/react` in the terminal). The reaction is logged with the script's length at that moment and the snapshot shows
+the latest five. Liked says what to do more of; flat is the quickest disengagement signal and gets the same response
+as a complaint, scaled to the turn. Reactions cost the user less than writing out why something fell flat, so the
+writer hears about flat turns that would otherwise go unmentioned.
 
 ## Trust
 
@@ -96,13 +106,18 @@ Co-writing starting levels:
 
 ## Verification
 
-- **Engagement standard** (core prompt): someone to care about, a question the reader needs answered, trouble that
-  sticks, people who want things from each other, specific over generic. Checked before any pitch or scene is shown.
+- **Engagement standard** (core prompt): someone to care about, a question the reader needs answered, real danger
+  (list the ways out, close the easy ones), trouble that sticks, relationships that move, a new beat each time,
+  specific over generic. Checked before any pitch or scene is shown. The scene skills apply the danger and
+  relationship checks per scene; the outline gives each relationship a direction over the arc.
+- **Clocks as promises** (`clocks` mechanic, both presets): setups get a clock when planted and relationships set to
+  turn get one too, so payoffs are tracked; the snapshot flags clocks that have stalled.
 - **Cold reader** (`reader` mechanic, every bundled preset): `request_reading(text)` runs a separate agent that knows
   only what the user has said and returns what pulled, what dragged, what was generic, the open question and a verdict
   (hooked, mild, flat). Used on pitches, rebuilt setups and opening scenes; one rework at most.
-- **Roleplay reviewer**: keeps its consistency checklist and adds one item, a static beat (nothing changes, nothing the
-  persona cares about at the hand back).
+- **Roleplay reviewer**: keeps its consistency checklist and adds two items: a static beat (nothing changes, nothing the
+  persona cares about at the hand back) and a repeated beat (the same threat, reassurance or argument as a recent
+  scene).
 - **Evals**: judge criteria author_led, engages and rebuilds_when_disengaged (roleplay: engages, sets_up_with_a_pitch,
   rebuilds_when_disengaged); a deterministic no-menu habit check; the `roleplay-disengaged` scenario replays the
   complaint that led to this revision.
@@ -115,10 +130,13 @@ Co-writing starting levels:
 | Lore files (`*.md` with a summary/keywords header) | Settled canon: characters, places, world rules, research notes. Proposals stay out of lore until the user accepts them. |
 | `plan.md` | The story's direction: the user's request in their own words, intentions, and the arc and next scenes once agreed. |
 | `style.md` | Lasting preferences about the prose, from the user's feedback. |
-| `collaboration.md` | The working agreement, the trust table (kind, level, why) and what the agent has learned about working with this user. Readable and editable by the user. |
+| `collaboration.md` | The working agreement, the trust table (kind, level, why) and what the agent has learned about working with this user on this story. Readable and editable by the user. |
+| `taste.md` | At the workspace root, shared by all the user's stories: lessons about their taste that hold beyond one story. Written with `write_taste`, capped at 3000 characters. |
+| `reactions.json` | The user's liked/flat reactions to the writer's turns, newest first, the latest 20. |
 | `agenda.json` | The agenda: ordered items with a status and, once settled, the outcome. |
 
-`plan.md`, `style.md` and `collaboration.md` travel in every turn's story snapshot, and so does the agenda.
+`plan.md`, `style.md`, `collaboration.md`, `taste.md`, the latest reactions and the agenda travel in every turn's story
+snapshot.
 
 ## Agenda
 

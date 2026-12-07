@@ -170,6 +170,20 @@ async def delete_lore(ctx: RunContext[Story], filename: str) -> str:
     return f"Deleted {filename}."
 
 
+@WRITER_TOOLSET.tool
+async def write_taste(ctx: RunContext[Story], content: str) -> str:
+    """Replace taste.md, the user's taste profile, which every story of theirs reads. Send the whole profile: what you keep and what you add.
+
+    Args:
+        content: The complete profile in short Markdown: what pulls this user in, what loses them, and the evidence for each. Patterns, not a diary.
+    """
+    try:
+        await ctx.deps.write_taste(content=content)
+    except WorkspaceEditError as error:
+        raise ToolFailed(str(error)) from error
+    return "Updated taste.md."
+
+
 def mechanic_toolset(registry: Mapping[str, Mechanic]) -> FunctionToolset[Story]:
     """The writer's tool for enabling a mechanic from ``registry``; a writing session adds it to every turn."""
     toolset = FunctionToolset[Story](id="writer_mechanics")

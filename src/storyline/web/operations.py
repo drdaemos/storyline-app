@@ -19,5 +19,6 @@ OPERATION_ROUTES: Mapping[Operation, tuple[str, str]] = MappingProxyType(
         Operation.READ_SCRIPT: ("GET", "/api/stories/{story}/script"),
         Operation.LIST_LORE: ("GET", "/api/stories/{story}/lore"),
         Operation.READ_LORE: ("GET", "/api/stories/{story}/lore/{filename:path}"),
+        Operation.REACT: ("POST", "/api/stories/{story}/reactions"),
     }
 )

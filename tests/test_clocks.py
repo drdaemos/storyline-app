@@ -192,10 +192,60 @@ async def test_remove_clock_removes_it_and_lists_the_rest(tmp_path) -> None:
     first, second = _clock(name="First"), _clock(name="Second")
     await story.change_clocks(change=lambda _: (first, second))
 
-    _, _, [result] = await run_turn(story, writer_calling(("remove_clock", {"clock_id": first.id})))
+    _, _, [result] = await run_turn(story, writer_calling(("remove_clock", {"clock_id": first.id, "outcome": "Ansel opened the case."})))
 
     assert await story.read_clocks() == (second,)
     assert second.id in str(result.content) and first.id not in str(result.content)
+    assert "Ansel opened the case." in str(result.content)
+
+
+@pytest.mark.asyncio
+async def test_a_clock_is_not_removed_without_saying_how_it_ended(tmp_path) -> None:
+    story = await story_with(tmp_path)
+    clock = _clock()
+    await story.change_clocks(change=lambda _: (clock,))
+
+    _, _, [result] = await run_turn(story, writer_calling(("remove_clock", {"clock_id": clock.id, "outcome": "  "})))
+
+    assert result.outcome == "failed"
+    assert await story.read_clocks() == (clock,)
+
+
+@pytest.mark.asyncio
+async def test_a_clock_remembers_what_it_pays_off_and_where_in_the_script_it_last_moved(tmp_path) -> None:
+    story = await story_with(tmp_path)
+    await story.append_script(text="One.\n\nTwo.\n\nThree.")
+    planted = {"name": "The locked case", "segments": 4, "visible": False, "when_full": "Ansel opens it.", "planted": "A case under Ansel's bunk."}
+
+    await run_turn(story, writer_calling(("set_clock", planted)))
+    [clock] = await story.read_clocks()
+    await story.append_script(text="\n\nFour.\n\nFive.")
+    await story.write_message_history(message_history=[])
+    await run_turn(story, writer_calling(("tick_clock", {"clock_id": clock.id, "reason": "Ansel checks the lock."})))
+    [ticked] = await story.read_clocks()
+
+    assert (clock.planted, clock.moved_at) == ("A case under Ansel's bunk.", 3)
+    assert (ticked.filled, ticked.moved_at, ticked.planted) == (1, 5, clock.planted)
+
+
+def test_changing_a_clock_keeps_where_it_last_moved() -> None:
+    clock = _clock(moved_at=4)
+
+    [changed] = set_clock((clock,), name="Renamed", segments=8, visible=True, when_full="", at_paragraph=40, clock_id=clock.id)
+
+    assert changed.moved_at == 4
+
+
+def test_a_clock_one_tick_from_full_is_due_and_one_left_standing_is_stalled() -> None:
+    due, stalled, moving, full = _clock(name="Due", filled=5, moved_at=50), _clock(name="Stalled", moved_at=10), _clock(name="Moving", moved_at=45), _clock(name="Full", filled=6, moved_at=0)
+
+    lines = {clock.name: render_clocks((clock,), now=50) for clock in (due, stalled, moving, full)}
+
+    assert "DUE" in lines["Due"] and "STALLED" not in lines["Due"]
+    assert "STALLED" in lines["Stalled"] and "40 paragraphs" in lines["Stalled"]
+    assert "STALLED" not in lines["Moving"] and "DUE" not in lines["Moving"]
+    assert "FULL" in lines["Full"] and "STALLED" not in lines["Full"]
+    assert "STALLED" not in render_clocks((stalled,))
 
 
 @pytest.mark.asyncio
@@ -226,6 +276,20 @@ async def test_the_snapshot_lists_every_clock_for_the_writer(tmp_path) -> None:
         assert clock.name in line and f"{clock.filled}/{clock.segments}" in line
     assert "hidden" in next(line for line in snapshot.splitlines() if hidden.id in line)
     assert "The bell rings." in snapshot
+
+
+@pytest.mark.asyncio
+async def test_the_snapshot_marks_a_setup_the_story_has_left_standing(tmp_path) -> None:
+    story = await story_with(tmp_path)
+    await story.append_script(text="\n\n".join(f"Paragraph {number}." for number in range(40)))
+    forgotten = _clock(name="The locked case", visible=False, planted="A case under Ansel's bunk.", moved_at=2)
+    await story.change_clocks(change=lambda _: (forgotten,))
+
+    snapshot = str((await turn_prompt(story, "Go.", resolve_mechanics(["clocks"], MECHANICS), registry=MECHANICS))[0])
+
+    line = next(line for line in snapshot.splitlines() if forgotten.id in line)
+    assert "STALLED" in line and "A case under Ansel's bunk." in line
+    assert "40 paragraphs" in snapshot
 
 
 @pytest.mark.asyncio

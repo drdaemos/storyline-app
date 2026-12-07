@@ -708,7 +708,8 @@
     "clear_conversation",
     "read_script",
     "list_lore",
-    "read_lore"
+    "read_lore",
+    "react"
   ],
   "snapshot_schema": {
     "$defs": {

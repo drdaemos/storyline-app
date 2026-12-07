@@ -15,10 +15,10 @@ A cast sheet is a commitment. It is written before the character shares a scene 
    - **Why it is justified to them:** the account in which they are right. Even a monster has one.
    - **What they know:** about the persona, about the others, and what they have wrong.
    - **What they will and will not do:** their own limits, which are not the story's bounds. Most people have a line; some do not.
-   - **Toward the persona:** how they see the persona, what they want from them, and what they will offer or threaten to get it.
+   - **Toward the persona:** how they see the persona now, how that has moved since they met and why, what they want from them, what they will offer or threaten to get it, and what would move them closer or further away.
    - **Current move:** what they are doing right now, offscreen.
 4. For a deceiver, write both the lie and the truth: what they tell people, what is really so, and how they keep the lie up when pressed. A good lie is mostly true.
-5. When the character's plan is a threat that unfolds over time, give it a clock, hidden unless the persona would see it coming.
+5. When the character's plan is a threat that unfolds over time, give it a clock, hidden unless the persona would see it coming. A relationship with the persona that is set to turn, such as patience running out or trust building toward a confession, can have a clock too.
 6. Make the cast's agendas pull against each other as well as against the persona, so the world has its own conflicts for the persona to walk into.
 7. At the table, tell the user only what the trust level for cast design says: who the character is to the persona and the part they play, never what the sheet hides.
 
