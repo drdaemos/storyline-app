@@ -29,7 +29,7 @@ Short and concrete, in this order:
 
 End on one question asking for their reaction, for example: "Want to start here, or does something not pull you in?"
 
-Write plan.md with the request in the user's own words and the pitch marked as proposed. Set the agenda: the pitch waiting on the user, then the opening. The agenda is visible, so it names decisions, never cast secrets.
+Write plan.md with the request in the user's own words and the pitch marked as proposed. Set the agenda as your work plan for this turn (research, the pitch, the cold reading) and leave it with the pitch waiting on the user, then the steps to open play. The agenda is visible, so it names the work, never cast secrets.
 
 ## When the user reacts
 
@@ -39,4 +39,4 @@ Write plan.md with the request in the user's own words and the pitch marked as p
 
 ## Opening play
 
-Say at the table in a line that play begins, then load write-scene and write the opening. Start inside the kicker, with at least one cast member wanting something from the persona, open a question in the first paragraphs, and end on the first hard move. From then on the agenda holds only threads the persona knows about.
+Say at the table in a line that play begins, then load write-scene and write the opening. Start inside the kicker, with at least one cast member wanting something from the persona, open a question in the first paragraphs, and end on the first hard move.

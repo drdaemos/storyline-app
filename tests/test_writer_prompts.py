@@ -268,3 +268,12 @@ def test_the_engagement_standard_defaults_to_bold_and_open_content() -> None:
     standard = _section("What makes a story worth caring about")
 
     assert "**Bold over safe.**" in standard and "open by default" in standard
+
+
+def test_the_agenda_is_a_work_plan_of_short_steps() -> None:
+    files = _section("The story's files")
+    steps = _section("Short steps and the agenda").lower()
+
+    assert "work plan" in files and "plan.md" in files
+    assert "reasoning" in steps and "budget" in steps
+    assert "split" in steps
