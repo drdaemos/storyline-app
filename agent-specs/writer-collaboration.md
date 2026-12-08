@@ -10,31 +10,41 @@ failure: setup turned into a questionnaire of menus, stories came out flat, and 
 about the story got more menus. The user's words: "that's definitely not satisfied by giving me menu choices and hoping
 that one of them will click ... work like an author with full autonomy and responsibility".
 
-The difference from `bloodlines` is that the agent now commits to work and shows it for a reaction before anything
-goes into lore, and it still follows an explicit request to slow down.
+Revised further on 2026-12-07 to remove the formulaic pitch-deck and confirmation ritual. The first author-led pass
+replaced option menus with a fixed 5-part pitch template ("situation about to break + kicker + 2-3 rival cast +
+recited working agreement + Want to start here?") and told the cold reader to penalize ordinary-surface openings as
+"timid drag". In real play that trapped sessions in repetitive synopsis rejections and forced every genre (including
+slow-burn, grounded, or erotic tension) into contrived thriller melodrama and overexplained replies.
+
+The shared stance across both co-writing and roleplay is now freeform and problem-framed rather than templatized:
+the writer acts as an engaged author/play-partner who reads the user and plays around them — whether dropping straight
+onto the page, having a brief playful exchange to read the person first, or sketching a sharp hook — while keeping
+bookkeeping (`collaboration.md`, `plan.md`, `taste.md`) quiet in the background, prioritizing subtext, restraint, and
+plausible human behaviour over contrived drama, and keeping replies lean without overexplaining. Co-writing and
+roleplay differ in turn mechanics (persona ownership, sealed cast/clocks/oracle/review, table vs. page), not in
+approach.
 
 ## Goals
 
 The user mostly talks to the agent rather than writing, as if dictating, and sometimes speaks or acts as a character.
-They often arrive with an interest (a world, a genre, a mood) rather than a story. They want to:
+They often arrive with an interest (a world, a genre, a mood) rather than a finished concept. They want to:
 
-- be given a story worth caring about, without having to design it;
-- react to concrete work (a pitch, a scene) rather than choose between abstract options;
+- be drawn into something surprising, alive, and worth engaging with, without having to design it or approve wireframes;
+- play *with* an agent that reads them and plays back rather than acting like a passive tool seeking confirmation;
 - keep the final say: overrule anything, and claim any kind of decision for themselves;
-- see why a surprising choice was made, and the assumption it rests on, in a sentence;
-- see the agenda at all times, like a todo list with statuses.
+- avoid overexplaining, menus of options, contrived conflict, and stock AI clichés;
+- see the agenda when multi-step work is underway.
 
 ## Principles
 
-- **The author owns engagement.** Whether the story is worth reading is the agent's responsibility. People rarely
-  know in advance what will grip them, but recognise it at once, so the agent shows committed work and learns from
-  reactions.
-- **The model chooses.** No code routes turns or gates tools. The model knows what it has (tools and loadable prompt
-  pieces) and decides what to use. Behaviour is explained in prompts, with examples.
-- **Small core prompt, pieces on demand.** The core holds identity, the engagement standard, the loop and the memory
-  rules. Phase-specific guidance lives in skills the model loads when the work calls for them.
-- **Everything that has to last is in files.** The story, the agenda and the collaboration all persist in the story
-  directory and survive conversation compaction.
+- **Play-partner stance, not service tool.** Frame the problem right and give craft knowledge and a repertoire of ways
+  in, rather than railroading into fixed turn scripts or pitch templates.
+- **The model chooses.** No code routes turns or gates tools. The model knows what it has (tools and loadable craft
+  references) and decides what fits the moment.
+- **Small core prompt, pieces on demand.** The core frames the stance, craft instincts (real people, subtext,
+  proportionate tension, earned movement, open content), files, and lean replies. Skills are optional craft references.
+- **Everything that has to last is in files.** The story, the agenda, and what the writer learns about the user persist
+  in the story directory and survive epoch compaction, maintained quietly in the background.
 
 ## What the research says
 

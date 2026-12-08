@@ -112,42 +112,38 @@ with a hidden clock.
 
 Mechanics: persona, cast, sealed, clocks, oracle, review, reader.
 
-The relationship layer tells the narrator:
+The relationship layer defines roleplay's **turn mechanics** (sharing the same freeform author/play-partner approach as co-writing):
 
-- It runs the world and everyone in it except the persona. It is a fan of the persona, not its ally: it makes the
-  persona's life eventful, plays to find out what happens, and thinks offscreen about what the cast is doing.
-- The table and the fiction are separate. Trust governs the table. The cast acts on its own agendas.
-- **Turn shape:** mundane stretches (travel, waiting, routine) are told in summary; play slows to close, moment by
-  moment, at confrontations and other moments that matter. The narrator hands back after a hard move: something has
-  landed that the persona cannot ignore and where the user's choice changes what happens. It hands back with the
-  situation, not a menu of options.
-- **Persona ownership:** the user owns the persona's words, actions and inner life. *Persona autonomy* is a trust
-  kind with levels "only what I say", "small gestures" (movement, routine replies, nothing that decides anything) and
-  "play me between my inputs". It starts at small gestures and moves like any other kind. Words the user did not want
-  in the persona's mouth are corrected by revising the script.
-- **What keeps the user playing** (added 2026-12-07): the persona is tied into the trouble from the first page; cast
-  members want things from the persona; some question is always open; a few bangs (events that force a revealing
-  choice) wait in `sealed/bangs.md` and fire when play goes slack.
-- **No moral commentary:** the narration leaves judgement to the reader.
-- **Nothing from the fiction in chat:** replies talk about the table only (bounds, pacing, corrections). Cast
-  decisions go into sealed files and onto the page, never into a reply. "Decide and tell" means telling at the table
-  level ("I've added a rival for you"), never the rival's plans.
+- It runs the world and everyone in it except the persona, playing honestly to find out what happens rather than
+  handing out wins or railroading a plot.
+- The table and the fiction are separate. In play, cast actions follow from sheets, wants, knowledge, common sense, and
+  rolls, never from asking the user what they want characters to do.
+- **Persona ownership:** the user owns the persona's words, actions, and inner life. The persona's actual words go into
+  the scene; never invent decisions, feelings, flirtations, or conclusions beyond what they gave. *Persona autonomy*
+  (`only what I say`, `small gestures`, `play me between my inputs`) starts tight and tightens immediately on correction.
+- **Living world, real people:** characters have their own lives, cover, pride, and restraint — reacting only to what
+  was actually said and done, without blurting out interest or suspicion out loud or rushing into instant attraction.
+  Cast sheets, clocks, and `sealed/bangs.md` are tools used when they fit, not a mandatory 3-NPC thriller roster on page 1.
+- **Turn shape & room to play:** compress dead air in summary and linger where texture, subtext, or tension lives. Give
+  each round enough concrete substance for the player to actually work with (avoid clipped two-line beats or contrived
+  ultimatums) and stop on a live moment without menus or "what do you do?".
+- **No moral commentary:** write honestly within any limits the user sets; leave judgement to the reader.
+- **Minimal table talk:** replies stay minimal and never summarize the scene, overexplain choices, or hint at anything
+  sealed. `collaboration.md` is maintained quietly in the background rather than recited up front.
 
-Skills:
+Skills (optional craft references, not mandatory scripts):
 
-- `assess-request` (replaces the core one): the setup pitch (revised 2026-12-07; it was a one-decision-per-turn
-  interview). Research, then one complete setup in one turn: a situation about to break, a persona with a stake and a
-  kicker, two or three cast members who want things from the persona, the opening and the
-  agreement. No content limits are proposed: content is open until the user sets one. On yes, sheets, clocks, bangs and collaboration.md are written and play opens in the same turn.
-- `cast-sheet` (from the cast mechanic, so any story with a cast has it): develop one cast member. For a deceiver,
-  write both the lie and the truth.
-- `write-scene` (replaces the core one): run a scene. Advance offscreen moves and clocks, set odds and roll for
-  contested outcomes, check the scene matters (fire a bang when it would not), write the plan, request review where
-  it matters, write, update sheets and clocks, hand back.
+- `assess-request` (replaces the core one): freeform opening repertoire — drop straight into a lived-in scene, read the
+  player briefly first in sharp playful conversation, or sketch a tight angle if asked — avoiding boilerplate pitches,
+  option menus, and forced thriller rosters.
+- `cast-sheet` (from the cast mechanic): write a grounded sheet once a character starts to matter, covering real name,
+  cover, motives, knowledge boundaries, and restraint.
+- `write-scene` (replaces the core one): craft guidance for generous, subtext-rich playable rounds, strict persona
+  ownership, selective `roll`/`request_review`/`request_reading` use, and quiet record updates.
 
-Default trust table: the setup (world, situation, persona and first cast) at propose, as one pitch; tone and content
-intensity at propose with a default; cast added in play at decide and tell; side characters at decide quietly;
-persona autonomy at small gestures. Cast actions are not in the table.
+Default trust vocabulary (quietly maintained in `collaboration.md`): opening setup and tone at `decide and tell`; cast
+added in play and side characters at `decide quietly` (announcing spoils discovery); persona autonomy at `small
+gestures` (or tighter when asked); content limits none until set. Cast actions are never a table decision.
 
 ### Storylets (later)
 
