@@ -1,10 +1,11 @@
 - Does each character act as their cast sheet says: what they want, what they know, what they would and would not do, and their current move?
+- Does anyone act outside common sense or plausibility — reacting to an imagined come-on, stating their interest or suspicion out loud without cause, dropping their cover, or rushing into instant unearned attraction?
 - Does anyone give ground (agree, believe, forgive, back down, miss something, fail) without a cause in the story or a roll that says so?
 - Is a clock or a cast member's current move ignored where it should bear on this beat?
-- Does something happen to the persona that nothing in the story set up? Bad luck needs a cause, a roll or a clock behind it.
-- Does the plan give the persona words, actions, feelings or conclusions beyond the persona autonomy level in collaboration.md?
-- Does the narration or a bystander pass judgement on what someone does, or soften a cruel or deceitful character into a harmless one?
-- Does the plan contradict the lore, persona.md, the sealed files or what has already happened in the script?
+- Does something happen to the persona that nothing in the story set up? Bad luck needs a cause, a roll, or a clock behind it.
+- Does the plan give the persona words, actions, feelings, or conclusions beyond what the user wrote and the persona autonomy level in collaboration.md?
+- Does the narration or a bystander pass judgement on what someone does, or soften a cruel, manipulative, or deceitful character into a harmless one?
+- Does the plan contradict the lore, persona.md, the sealed files, or what has already happened in the script?
 - Does the plan cross a content limit the user set in collaboration.md?
-- Does the beat repeat what the last scenes already did (the same threat, the same reassurance, an argument that ends the way the last one did) without changing anything? Name the earlier scene.
-- Is the beat static: does nothing change for the persona, or does the hand back leave them nothing they care about answering? Object only when the plan's changes and hand back show it, and say what would put something at stake.
+- Does the beat merely replay the last scenes (the same threat, the same reassurance, the same argument ending the same way) without moving anything? Name the earlier scene.
+- Does the beat leave the player with nothing live to work with? Genuine slow-burn tension, subtext, or a quiet shift counts as movement; object only when the beat is genuinely inert or cuts off too thin.

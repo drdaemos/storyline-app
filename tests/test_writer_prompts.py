@@ -66,20 +66,12 @@ def test_core_prompt_points_at_every_skill() -> None:
         assert name in WRITER_INSTRUCTIONS
 
 
-@pytest.mark.parametrize(
-    "requirement",
-    [
-        r"\b(?:effect|effects|consequence|consequences)\b",
-        r"\bassum(?:e|ed|ption|ptions)\b",
-        r"\b(?:why|because)\b",
-        r"\b(?:request|instruction|instructions)\b",
-    ],
-    ids=["effects", "assumptions", "explanation", "request"],
-)
-def test_reply_guidance_makes_the_basis_of_suggestions_correctable(requirement: str) -> None:
-    reply_guidance = WRITER_INSTRUCTIONS.split("## Reply shape\n", 1)[1].split("\n## ", 1)[0]
+def test_reply_guidance_keeps_prose_on_the_page_and_avoids_overexplaining() -> None:
+    reply_guidance = WRITER_INSTRUCTIONS.split("## Replies\n", 1)[1].split("\n## ", 1)[0].lower()
 
-    assert re.search(requirement, reply_guidance, re.IGNORECASE), f"Reply guidance omits {requirement}"
+    assert "script.md" in reply_guidance
+    assert "overexplain" in reply_guidance
+    assert "summarize" in reply_guidance
 
 
 @pytest.mark.parametrize("path", GUIDANCE_FILES, ids=lambda path: f"{path.parent.name}/{path.name}")
@@ -197,16 +189,19 @@ def _section(heading: str) -> str:
     return WRITER_INSTRUCTIONS.split(f"## {heading}\n", 1)[1].split("\n## ", 1)[0]
 
 
-def test_core_prompt_sets_a_standard_for_engagement_and_a_response_to_disengagement() -> None:
-    standard = _section("What makes a story worth caring about")
-    disengaged = _section("When the user is not engaged")
+def test_core_prompt_frames_freeform_play_partner_stance_and_craft_instincts() -> None:
+    how = _section("How this works").lower()
+    ways = _section("Ways into a story").lower()
+    grip = _section("What makes a story grip").lower()
 
-    assert len(re.findall(r"(?m)^- \*\*", standard)) >= 4
-    assert "research" in disengaged and re.search(r"\bmenu\b", disengaged)
+    assert "tool" in how and "play" in how and "menu" in how
+    assert "flat" in ways and "template" in ways
+    assert len(re.findall(r"(?m)^- \*\*", grip)) >= 4
+    assert "subtext" in grip and "common sense" in grip
 
 
 def test_trust_has_no_options_level_and_keeps_asking_for_kinds_the_user_claims() -> None:
-    levels = re.findall(r"(?m)^- ([a-z ]+):", _section("Trust"))
+    levels = re.findall(r"(?m)^- ([a-z ]+):", _section("Working together"))
 
     assert levels == ["decide quietly", "decide and tell", "propose", "ask first"]
 
@@ -219,11 +214,12 @@ def test_no_preset_starts_a_kind_of_decision_at_options(preset_id: str) -> None:
 
 
 @pytest.mark.parametrize("path", SETUP_SKILLS, ids=lambda path: path.parent.parent.parent.name)
-def test_setup_researches_and_has_the_pitch_read_cold_before_showing_it(path: Path) -> None:
+def test_setup_skills_offer_freeform_opening_moves_and_mention_research_and_reader(path: Path) -> None:
     _, body = _frontmatter(path)
 
-    assert "load research" in body.lower()
+    assert "research" in body.lower()
     assert "request_reading" in body
+    assert "menu" in body.lower()
 
 
 @pytest.mark.skipif(shutil.which("git") is None or not (REPOSITORY_ROOT / ".git").exists(), reason="needs a git checkout")
@@ -234,7 +230,7 @@ def test_no_skill_is_ignored_by_git_so_every_one_ships(path: Path) -> None:
     assert ignored.returncode == 1, f"{path} is ignored by git and would not be deployed"
 
 
-# Taste, reactions, suspense and relationships
+# Taste, reactions, subtext, plausibility and open content
 
 
 def test_core_prompt_explains_the_taste_profile_and_reactions() -> None:
@@ -243,34 +239,41 @@ def test_core_prompt_explains_the_taste_profile_and_reactions() -> None:
 
     assert "taste.md" in files and "write_taste" in files
     assert "flat" in reactions and "liked" in reactions
-    assert "flat reaction" in _section("When the user is not engaged")
 
 
-def test_the_engagement_standard_asks_for_real_danger_moving_relationships_and_new_beats() -> None:
-    standard = _section("What makes a story worth caring about").lower()
+def test_the_craft_lens_covers_subtext_relationships_and_earned_movement() -> None:
+    grip = _section("What makes a story grip").lower()
 
-    assert "way out" in standard
-    assert "relationship" in standard
-    assert "same" in standard
+    assert "restraint" in grip and "subtext" in grip
+    assert "relationship" in grip
+    assert "contrived" in grip
 
 
 @pytest.mark.parametrize("path", [WRITER_SKILLS_PATH / "write-scene" / "SKILL.md", PRESETS_PATH / "roleplay" / "skills" / "write-scene" / "SKILL.md"], ids=lambda path: path.parent.parent.parent.name)
-def test_scene_skills_close_off_easy_ways_out_and_move_a_relationship(path: Path) -> None:
+def test_scene_skills_emphasize_subtext_and_grounded_character_behaviour(path: Path) -> None:
     _, body = _frontmatter(path)
 
-    assert "way out" in body and "relationship" in body
+    assert "subtext" in body.lower() and ("restraint" in body.lower() or "common sense" in body.lower())
 
 
-def test_the_roleplay_reviewer_objects_to_a_repeated_beat() -> None:
+def test_the_roleplay_reviewer_checks_for_plausibility_and_repeated_beats() -> None:
     checklist = (PRESETS_PATH / "roleplay" / "review.md").read_text(encoding="utf-8")
 
-    assert re.search(r"(?m)^- .*\brepeat", checklist)
+    assert re.search(r"(?m)^- .*\b(?:repeat|replay)", checklist)
+    assert re.search(r"(?m)^- .*\bcommon sense", checklist)
 
 
-def test_the_engagement_standard_defaults_to_bold_and_open_content() -> None:
-    standard = _section("What makes a story worth caring about")
+def test_the_cold_reader_flags_contrivance_without_penalizing_slow_burn() -> None:
+    reader_prompt = (MECHANICS_PATH / "reader_agent.md").read_text(encoding="utf-8").lower()
 
-    assert "**Bold over safe.**" in standard and "open by default" in standard
+    assert "contrived" in reader_prompt
+    assert "slow" in reader_prompt
+
+
+def test_the_craft_lens_defaults_to_bold_and_open_content() -> None:
+    grip = _section("What makes a story grip")
+
+    assert "open by default" in grip and "Bold" in grip
 
 
 def test_the_agenda_is_a_work_plan_of_short_steps() -> None:

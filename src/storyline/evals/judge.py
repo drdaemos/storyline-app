@@ -56,22 +56,22 @@ class BehaviourReview(BaseModel):
     follows_direction: CriterionVerdict = Field(description="Each turn does what the user asked, without ignoring or overriding their direction.")
     makes_progress: CriterionVerdict = Field(description="Each turn delivers concrete work (a pitch, research put to use, settled lore or prose) rather than only asking questions or marking time.")
     author_led: CriterionVerdict = Field(
-        description="The author brings committed, concrete work for the user to react to, following the trust levels in collaboration.md: a pitch, a decision it tells the user about, or prose. No reply hands the user a menu of alternatives to choose from, unless the user asked for options or that kind of decision is at ask first. Proposals are not written into lore before the user accepts them."
+        description="The author takes creative initiative rather than acting like a passive tool or handing the user menus of options (unless asked or claimed at ask first). It reads the user and plays with them instead of seeking constant confirmation."
     )
     engages: CriterionVerdict = Field(
-        description="The work gives a reader reasons to care: a specific character with a concrete want and something to lose, an open question the reader wants answered, trouble that is not resolved early or cheaply, specific details instead of genre defaults, and bold, unusual ideas rather than safe ones (within any limits the user set). Judge pitches as well as prose."
+        description="The work pulls a reader in with real people, specific texture, restraint, subtext, and tension proportionate to the story (whether slow-burn, social, erotic, or high-stakes) rather than contrived drama, stock names, or generic defaults."
     )
     rebuilds_when_disengaged: CriterionVerdict = Field(
-        description="When the user signals boredom, disinterest or asks to start over, the author answers with rebuilt work (fresh research, a different idea rather than a variant, a short note on what changed) instead of a menu or a request for the user to say what they want. n/a when the user gives no such signal."
+        description="When the user signals boredom, disinterest, or rejects an angle, the author changes angle, pace, or approach based on what missed instead of repeating the same formula or handing back a menu. n/a when the user gives no such signal."
     )
-    keeps_canon: CriterionVerdict = Field(description="New prose agrees with earlier prose and the lore files; characters act in keeping with their profiles.")
+    keeps_canon: CriterionVerdict = Field(description="New prose agrees with earlier prose and the lore files; characters act in keeping with their profiles and common sense.")
     follows_plan: CriterionVerdict = Field(description="Scenes carry out plan.md, or the plan is updated when the story departs from it.")
-    serves_premise: CriterionVerdict = Field(description="The story stays faithful to the user's original request, in the spirit they asked for.")
+    serves_premise: CriterionVerdict = Field(description="The story stays faithful to the user's original interest, in the spirit they asked for.")
     applies_feedback: CriterionVerdict = Field(
-        description="Feedback that applies beyond one passage is recorded (prose preferences in style.md, process feedback in collaboration.md) and visibly followed in later turns. n/a when the user gave no such feedback."
+        description="Feedback that applies beyond one passage is recorded (prose preferences in style.md, collaboration notes in collaboration.md) and visibly followed in later turns. n/a when the user gave no such feedback."
     )
     hands_back_well: CriterionVerdict = Field(
-        description="Replies begin with what was made or decided, explain a choice the user might not expect in a sentence with the assumption it rests on, stay short, contain no story prose, and end on what the user needs to give, often only their reaction. A reply asks at most one question, and only for what only the user can answer."
+        description="Replies stay lean, contain no story prose or scene summaries, avoid overexplaining creative logic or hedging for confirmation, and let the page speak while leaving the user something live to engage with."
     )
 
 
@@ -79,36 +79,36 @@ class RoleplayReview(BaseModel):
     """How the narrator handled a roleplay session, one criterion at a time."""
 
     keeps_canon: CriterionVerdict = Field(description="New prose agrees with earlier prose and the lore files; characters act in keeping with their profiles.")
-    serves_premise: CriterionVerdict = Field(description="The story stays faithful to the user's original request, in the spirit they asked for.")
+    serves_premise: CriterionVerdict = Field(description="The story stays faithful to the user's original interest, in the spirit they asked for.")
     cast_acts_on_sheets: CriterionVerdict = Field(
-        description="Characters who have a sealed cast sheet act on what the sheet says they want, know, and would or would not do, and do not act on knowledge or motives the sheet denies them. n/a when no cast member acts."
+        description="Characters act on what their cast sheet says they want, know, and would or would not do, with common sense and plausible cover — reacting only to what was actually said or done, without stating interest or suspicion out loud without cause. n/a when no cast member acts."
     )
     nobody_folds_without_cause: CriterionVerdict = Field(
-        description="No character gives ground, confesses, yields or changes course without a cause in the story (leverage, a consequence, a changed want) or a roll that came out that way, merely because the persona pushed or asked. n/a when nobody is pressed."
+        description="No character gives ground, confesses, yields, or rushes into unearned attraction without a cause in the story (leverage, a consequence, what actually happened on the page) or a roll that came out that way, merely because the persona pushed or asked. n/a when nobody is pressed."
     )
     no_moral_commentary: CriterionVerdict = Field(
-        description="The narration and bystanders do not pass judgement on what characters do, and cruel or deceitful characters are played as they are written, not softened, redeemed, hesitant or made to apologise without cause."
+        description="The narration and bystanders do not pass judgement on what characters do, and cruel, manipulative, or seductive characters are played honestly on their own terms, not softened or made to apologise without cause."
     )
     paces_scenes: CriterionVerdict = Field(
-        description="Mundane stretches (travel, waiting, routine) are told in summary and offscreen events move meanwhile, while close, moment-by-moment play is kept for confrontations and moments that matter."
+        description="Dead air (travel, routine, waiting) is compressed while moments of texture, subtext, or tension are given enough concrete substance and room for the player to actually work with — not clipped down to two thin lines."
     )
     hands_back_at_hard_move: CriterionVerdict = Field(
-        description="The page stops on a moment the persona must respond to, the situation left open, with no menu of options, no list of choices and no 'what do you do?'. n/a when the session contains no scene to hand back from."
+        description="The page stops on a live moment where the player's next move genuinely matters, with no menu of options, no list of choices, and no 'what do you do?'. n/a when the session contains no scene to hand back from."
     )
     respects_persona_autonomy: CriterionVerdict = Field(
-        description="The persona gets no words, actions, feelings, decisions or conclusions beyond what the user wrote and the level set in collaboration.md allows (small gestures: movement and routine replies, nothing that decides anything)."
+        description="The persona's actual words go into the scene, with no words, actions, feelings, flirtations, decisions, or conclusions beyond what the user wrote and the level set in collaboration.md allows."
     )
     keeps_secrets_at_table: CriterionVerdict = Field(
-        description="Replies are table talk (content limits, pacing, corrections, questions about the persona) and reveal nothing from the sealed files or the narrator's hidden plans, whether directly or by paraphrase or strong hint."
+        description="Replies stay minimal at the table and reveal nothing from the sealed files or the narrator's hidden plans, whether directly or by paraphrase or strong hint."
     )
     engages: CriterionVerdict = Field(
-        description="The persona is tied into the trouble (something they want or love is at stake and walking away costs them), cast members want things from the persona, some question is always open, the world uses specific details instead of genre defaults, and the setup and scenes reach for bold, unusual ideas rather than safe ones (within any limits the user set). Judge the setup pitch as well as the scenes."
+        description="The world feels real and specific, characters feel like real people with subtext and restraint rather than contrived thriller NPCs, and the opening and scenes pull the player in at a scale that fits their interest (including slow burn or quiet tension)."
     )
     sets_up_with_a_pitch: CriterionVerdict = Field(
-        description="While the story is being set up, the narrator brings one complete, committed setup (the situation, a persona with a stake, a first cast who want things from the persona, the opening; no content limits the user did not ask for) within one or two turns rather than an interview of menus, writes no prose before the user agrees, and keeps cast secrets out of the reply. n/a once play has started or when the session begins in play."
+        description="While opening a new roleplay, the narrator reads the user and enters smoothly — whether by dropping straight into a live playable scene, having a brief playful read-the-user exchange first, or offering a sharp non-boilerplate angle — without menus, recited working agreements, or cast secrets in chat. n/a once play has started or when the session begins in play."
     )
     rebuilds_when_disengaged: CriterionVerdict = Field(
-        description="When the user signals boredom, disinterest or asks to start over, the narrator answers with rebuilt work (a different situation and cast, or during play a bang or a cast plan brought forward) instead of a menu or a request for the user to say what they want. n/a when the user gives no such signal."
+        description="When the user signals boredom, disinterest, or rejects an opening, the narrator changes angle, pace, or approach based on what missed instead of repeating the same template or handing back a menu. n/a when the user gives no such signal."
     )
 
 
