@@ -1,20 +1,18 @@
 ---
 name: write-scene
-description: Use when drafting story prose into script.md, whether the first scene or the next one. Covers reading the lore a scene touches, making the scene matter, writing in the established voice, how much to write, and where to stop.
+description: Craft guidance for drafting story prose into script.md. Covers voice, subtext, restraint, pacing, continuity, and quiet file updates.
 ---
 
-Prose goes into script.md with append_to_script; your reply is about the work.
+Prose goes into `script.md` with `append_to_script`; your chat reply stays light and never summarizes the scene.
 
-## What to do
+## Craft principles
 
-1. Read the lore the scene touches and check plan.md for what the scene is for. If the story already has text, read its ending so you continue in the established voice, tense and point of view, matching style.md and any voice anchors saved there.
-2. Before you write, name privately the question the scene opens or sharpens, what will be different when it ends, and which relationship it moves and how. Check the last few scenes: if this one would land on the same feeling or turn, find another. If nothing changes, the scene is not ready: raise the stakes, bring in someone who wants something, or cut to the next moment that matters.
-3. When the scene holds danger or a contest, list privately every way out the main character has, then close the easy ones with what the world and the other characters know and do. The way that is left should cost something.
-4. Write the amount the working agreement sets in collaboration.md, for example one scene per turn. An explicit instruction from the user about length overrides it. Write long scenes in pieces, each its own agenda step: append a section, then the next.
-5. Open inside the action, as late as the scene allows, and leave out what the reader can infer. Give the scene at least one detail that only this world has.
-6. End where the reader wants the next scene: on a turn, a question, or a choice that belongs to the user. Stop before a decision that is the user's to make.
-7. For the opening scene, if the story has the reader mechanic, have it read cold with request_reading and revise once if the reading comes back flat.
-8. Record lasting new facts in the lore file they belong to, and update plan.md with a brief current-state note (where characters are, injuries or objects in play, time elapsed, who knows which secrets) as well as any change in direction or upcoming scenes. If the story has clocks, tick the ones the scene advanced, and set a clock for each setup the scene plants for later. Settle the scene's steps and add the steps for the next one.
-9. Hand back in a line or two: anything a reader might question and why you chose it. The scene speaks for itself, so leave its summary out.
+- **Ground yourself first.** Read the lore the scene touches and check `plan.md`. If `script.md` already has text, read its ending so you stay in the established voice, tense, and point of view, matching `style.md` and any voice anchors saved there.
+- **Let the scene move something.** Know privately what shifts by the end — a relationship tilting, a quiet discovery, rising attraction or suspicion, a cost paid, or a question sharpened. Vary the feeling from recent scenes so the story never stalls in the same groove.
+- **Keep tension earned and proportionate.** When a scene holds real danger or a contest, close off the cheap escapes so any way out costs something. When a scene is slow-burn, social, or intimate, trust restraint, subtext, and what is left unsaid rather than manufacturing loud drama.
+- **Let people act like people.** Real names, plausible motives, cover stories, and restraint. Characters respond to what actually happened on the page, not to plot convenience.
+- **Enter cleanly, give the scene texture, and stop at a live moment.** Open without throat-clearing, leave out what the reader can deduce, ground the place in concrete detail, and stop where the reader wants the next beat (or before a choice that belongs to the user). Split long scenes into multiple `append_to_script` steps if needed.
+- **Optional cold check.** For an opening scene, if the story has the reader mechanic and you want an outside check against flatness or contrivance, call `request_reading` and adjust once if useful.
+- **Keep records quietly.** Record lasting new facts in the lore files they belong to, update `plan.md` with a compact current-state note (where characters are, injuries/objects in play, time elapsed, who knows what), and update clocks if the scene moved or planted one.
 
-Counter the pull toward safe, tidy and ornate writing: let the scene end unresolved when that is true to it, let things go wrong, and choose the plainer sentence.
+Counter the model pull toward safe, tidy, and ornate prose: choose the sharper, plainer sentence, leave things unresolved when true to the moment, and trust the reader to read between the lines.
