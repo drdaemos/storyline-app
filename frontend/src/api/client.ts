@@ -1,5 +1,5 @@
 /** One function per protocol operation, over the HTTP API. */
-import type { LoreFileSummary, Operation, PresetSummary, Reaction, StoryList } from '@/protocol/types'
+import type { LoreFileSummary, ModelList, Operation, PresetSummary, Reaction, StoryList } from '@/protocol/types'
 import { authHeaders } from './auth'
 import { connectRoomStream } from './sse'
 import type { RoomStream, RoomStreamHandlers, RoomStreamOptions } from './sse'
@@ -138,6 +138,10 @@ export function listPresets(): Promise<{ presets: PresetSummary[] }> {
   return request('GET', `${API_ROOT}/presets`)
 }
 
+export function listModels(): Promise<ModelList> {
+  return request('GET', `${API_ROOT}/models`)
+}
+
 export function createStory(name: string, preset?: string | null): Promise<{ name: string }> {
   return request('POST', `${API_ROOT}/stories`, { name, preset: preset ?? null })
 }
@@ -199,6 +203,7 @@ export function readLore(story: string, filename: string): Promise<{ filename: s
 export const OPERATION_CLIENT: Record<Operation, (...args: never[]) => unknown> = {
   list_stories: listStories,
   list_presets: listPresets,
+  list_models: listModels,
   create_story: createStory,
   open_story: openStory,
   send_prompt: sendPrompt,

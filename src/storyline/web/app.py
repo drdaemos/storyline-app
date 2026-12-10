@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
-from storyline.agent import DEFAULT_MODEL_NAME, create_writer_agent
+from storyline.agent import DEFAULT_MODEL_NAME, ModelCatalog, create_writer_agent
 from storyline.inspect import StoryInspectionService
 from storyline.observability import configure_tracing
 from storyline.web.auth import Authenticator
@@ -41,6 +41,7 @@ def create_app(
     static_dir: Path | None = None,
     keepalive_seconds: float = KEEPALIVE_SECONDS,
     operator_authenticator: OperatorAuthenticator | None = None,
+    model_catalog: ModelCatalog | None = None,
 ) -> FastAPI:
     """Build the web app around its collaborators; ``model`` runs every turn on that model (tests pass a fake)."""
     rooms = RoomHost(workspaces=workspaces, agent=agent, default_model_name=default_model_name, model=model)
@@ -69,7 +70,8 @@ def create_app(
         """Return a minimal service health response."""
         return {"status": "ok"}
 
-    service = StoryService(workspaces=workspaces, rooms=rooms)
+    catalog = model_catalog if model_catalog is not None else ModelCatalog(default_model_name=default_model_name)
+    service = StoryService(workspaces=workspaces, rooms=rooms, model_catalog=catalog)
     app.include_router(create_api_router(authenticator=authenticator, service=service, keepalive_seconds=keepalive_seconds))
     if operator_mcp is not None:
         app.router.routes.append(operator_mcp.route)

@@ -52,6 +52,19 @@ class ModelChoice(BaseModel):
     model_name: str = Field(max_length=MODEL_NAME_MAX_LENGTH)
 
 
+class ModelInfo(BaseModel):
+    id: str
+    label: str
+    provider: str
+    context_length: int | None = None
+
+
+class ModelList(BaseModel):
+    provider: str
+    models: list[ModelInfo]
+    error: str | None = None
+
+
 class ReactionRequest(BaseModel):
     reaction: ReactionKind
     """How the writer's latest turn landed: ``liked`` or ``flat``."""

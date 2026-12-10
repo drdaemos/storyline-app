@@ -13,7 +13,7 @@ from pydantic import TypeAdapter
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from storyline.agent import create_writer_agent
+from storyline.agent import ModelCatalog, create_writer_agent
 from storyline.room import RoomEvent, RoomSnapshot
 from storyline.web.app import create_app
 from storyline.web.auth import SingleUserAuthenticator
@@ -62,7 +62,14 @@ class ScriptedWriter:
             yield chunk
 
 
-def local_app(tmp_path: Path, *, model: FunctionModel | None = None, static_dir: Path | None = None, keepalive_seconds: float = 15.0) -> FastAPI:
+def local_app(
+    tmp_path: Path,
+    *,
+    model: FunctionModel | None = None,
+    static_dir: Path | None = None,
+    keepalive_seconds: float = 15.0,
+    model_catalog: ModelCatalog | None = None,
+) -> FastAPI:
     """An app with authentication off: one local user working in ``tmp_path/workspace``."""
     return create_app(
         authenticator=SingleUserAuthenticator(),
@@ -72,10 +79,11 @@ def local_app(tmp_path: Path, *, model: FunctionModel | None = None, static_dir:
         model=model,
         static_dir=static_dir or tmp_path / "no-frontend",
         keepalive_seconds=keepalive_seconds,
+        model_catalog=model_catalog,
     )
 
 
-def multi_user_app(tmp_path: Path, *, model: FunctionModel | None = None) -> FastAPI:
+def multi_user_app(tmp_path: Path, *, model: FunctionModel | None = None, model_catalog: ModelCatalog | None = None) -> FastAPI:
     """An app with authentication on (fake bearer tokens) and one workspace per user under ``tmp_path/data``."""
     return create_app(
         authenticator=FakeAuthenticator(),
@@ -84,6 +92,7 @@ def multi_user_app(tmp_path: Path, *, model: FunctionModel | None = None) -> Fas
         default_model_name=DEFAULT_MODEL,
         model=model,
         static_dir=tmp_path / "no-frontend",
+        model_catalog=model_catalog,
     )
 
 

@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 
+import httpx
 import pydantic_ai
 import pytest
 from pydantic_ai import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
@@ -10,7 +11,7 @@ from pydantic_ai.messages import ModelMessage, RetryPromptPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from textual.widgets import Static
 
-from storyline.agent import create_writer_agent, turn_prompt, visible_prompt_text
+from storyline.agent import ModelCatalog, create_writer_agent, turn_prompt, visible_prompt_text
 from storyline.registry import MECHANICS
 from storyline.tui.message_log import ActivityLine, AgentReply, ChatMessage, MessageLog, ToolLogEntry
 from storyline.tui.models import MessageKind, TuiConfig
@@ -48,6 +49,43 @@ async def test_model_command_refuses_a_name_no_turn_could_run_on(tmp_path) -> No
 
 
 @pytest.mark.asyncio
+async def test_models_command_lists_and_filters_models_from_configured_provider(tmp_path) -> None:
+    catalog = ModelCatalog(
+        default_model_name="openrouter:meta/muse-spark-1.3",
+        environ={},
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "meta/muse-spark-1.3", "name": "Meta: Muse Spark 1.3"},
+                        {"id": "anthropic/claude-sonnet-4.5", "name": "Anthropic: Claude Sonnet 4.5"},
+                    ]
+                },
+            )
+        ),
+    )
+    app = StorylineTui(
+        TuiConfig(
+            library=StoryLibrary(FileWorkspace(tmp_path)),
+            agent=create_writer_agent(),
+            model_catalog=catalog,
+        )
+    )
+
+    async with app.run_test() as pilot:
+        await _submit(pilot, app, "/models")
+        all_text = _bodies(app, MessageKind.SYSTEM)[-1]
+        assert "openrouter:meta/muse-spark-1.3" in all_text
+        assert "openrouter:anthropic/claude-sonnet-4.5" in all_text
+
+        await _submit(pilot, app, "/models sonnet")
+        filtered_text = _bodies(app, MessageKind.SYSTEM)[-1]
+        assert "openrouter:anthropic/claude-sonnet-4.5" in filtered_text
+        assert "openrouter:meta/muse-spark-1.3" not in filtered_text
+
+
+@pytest.mark.asyncio
 async def test_unknown_command_is_reported(tmp_path) -> None:
     app = _build_app(tmp_path)
 
@@ -78,7 +116,7 @@ async def test_help_lists_every_command(tmp_path) -> None:
         await _submit(pilot, app, "/help")
 
         help_text = _bodies(app, MessageKind.SYSTEM)[-1]
-        for name in ("/help", "/model", "/stories", "/story", "/new", "/script", "/lore", "/undo", "/clear", "/quit"):
+        for name in ("/help", "/model", "/models", "/stories", "/story", "/new", "/script", "/lore", "/undo", "/clear", "/quit"):
             assert name in help_text
 
 
@@ -142,14 +180,14 @@ async def test_slash_opens_the_command_list_and_tab_completes(tmp_path) -> None:
         prompt = app.query_one(PromptBlock)
         prompt.value = "/"
         await pilot.pause()
-        assert prompt.command_count == 13
+        assert prompt.command_count == 14
 
-        prompt.value = "/mo"
+        prompt.value = "/cl"
         await pilot.pause()
         await pilot.press("tab")
         await pilot.pause()
 
-        assert prompt.value == "/model "
+        assert prompt.value == "/clear "
         assert prompt.cursor_position == len(prompt.value)
 
 

@@ -699,6 +699,7 @@
   "operations": [
     "list_stories",
     "list_presets",
+    "list_models",
     "create_story",
     "open_story",
     "send_prompt",

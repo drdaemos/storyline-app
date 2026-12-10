@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { activityLabel, agendaFlag, canReact, clocksFlag, connectionLabel, isWorking } from '@/room/roomState'
+import type { ModelCatalog } from '@/room/useModels'
 import type { Room } from '@/room/useRoom'
 import AgendaCard from './AgendaCard.vue'
 import ClocksCard from './ClocksCard.vue'
@@ -10,7 +11,7 @@ import RoomHeader from './RoomHeader.vue'
 import type { PanelToggle } from './RoomHeader.vue'
 import { usePanels } from './usePanels'
 
-const props = defineProps<{ room: Room; story: string }>()
+const props = defineProps<{ room: Room; models: ModelCatalog; story: string }>()
 
 const state = computed(() => props.room.state.value)
 const connection = computed(() => props.room.connection.value)
@@ -42,11 +43,14 @@ function togglePanel(id: string): void {
     <RoomHeader
       :story="story"
       :model-name="state.modelName"
+      :model-catalog="models.state.value"
       :working="working"
       :connection-note="connectionNote"
       :panels="panels"
       @toggle-panel="togglePanel"
       @change-model="room.changeModel"
+      @open-models="models.ensureLoaded"
+      @retry-models="models.reload"
       @undo="room.undo"
       @clear="room.clear"
     />

@@ -3,13 +3,13 @@
 import asyncio
 from collections import OrderedDict
 
-from storyline.agent import ModelNameError
+from storyline.agent import DEFAULT_MODEL_NAME, ModelCatalog, ModelNameError
 from storyline.presets import BUNDLED_PRESETS, DEFAULT_PRESET_ID, PresetCatalog, PresetError, setup_for
 from storyline.registry import MECHANICS
 from storyline.web.errors import InvalidRequestError, LoreFileNotFoundError
 from storyline.web.recent_keys import RecentKeys
 from storyline.web.room_host import RoomHost, RoomSubscription
-from storyline.web.schemas import LoreList, LoreSummary, PresetInfo, PresetList, StoryList
+from storyline.web.schemas import LoreList, LoreSummary, ModelInfo, ModelList, PresetInfo, PresetList, StoryList
 from storyline.web.user_workspaces import UserWorkspaces
 from storyline.workspace import LoreEditError, ReactionKind, StoryLibrary, StorySelectionError
 
@@ -20,10 +20,18 @@ _PROMPT_IDS_PER_USER = 256
 class StoryService:
     """The room operations for one user at a time: every call names the user, and reaches only that user's stories."""
 
-    def __init__(self, *, workspaces: UserWorkspaces, rooms: RoomHost, presets: PresetCatalog = BUNDLED_PRESETS) -> None:
+    def __init__(
+        self,
+        *,
+        workspaces: UserWorkspaces,
+        rooms: RoomHost,
+        presets: PresetCatalog = BUNDLED_PRESETS,
+        model_catalog: ModelCatalog | None = None,
+    ) -> None:
         self._workspaces = workspaces
         self._rooms = rooms
         self._presets = presets
+        self._model_catalog = model_catalog or ModelCatalog(default_model_name=DEFAULT_MODEL_NAME)
         self._prompt_ids: OrderedDict[str, RecentKeys[tuple[str, str]]] = OrderedDict()
         self._in_flight_prompts: dict[tuple[str, str, str], asyncio.Future[None]] = {}
 
@@ -39,6 +47,17 @@ class StoryService:
 
     def list_presets(self) -> PresetList:
         return PresetList(presets=[PresetInfo(id=preset.id, title=preset.title, description=preset.description) for preset in self._presets.summaries()])
+
+    async def list_models(self) -> ModelList:
+        result = await self._model_catalog.list_models()
+        return ModelList(
+            provider=result.provider,
+            models=[
+                ModelInfo(id=entry.id, label=entry.label, provider=entry.provider, context_length=entry.context_length)
+                for entry in result.models
+            ],
+            error=result.error,
+        )
 
     async def list_stories(self, user_id: str) -> StoryList:
         workspace = self._workspaces.workspace_for(user_id)

@@ -7,6 +7,7 @@ import protocol from './protocol.json'
 export type Operation =
   | 'list_stories'
   | 'list_presets'
+  | 'list_models'
   | 'create_story'
   | 'open_story'
   | 'send_prompt'
@@ -128,6 +129,19 @@ export interface PresetSummary {
   id: string
   title: string
   description: string
+}
+
+export interface ModelOption {
+  id: string
+  label: string
+  provider: string
+  context_length: number | null
+}
+
+export interface ModelList {
+  provider: string
+  models: ModelOption[]
+  error: string | null
 }
 
 const EVENT_TYPES: ReadonlySet<string> = new Set(protocol.events)

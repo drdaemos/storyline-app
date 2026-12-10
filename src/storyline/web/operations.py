@@ -8,6 +8,7 @@ from storyline.room import Operation
 OPERATION_ROUTES: Mapping[Operation, tuple[str, str]] = MappingProxyType(
     {
         Operation.LIST_PRESETS: ("GET", "/api/presets"),
+        Operation.LIST_MODELS: ("GET", "/api/models"),
         Operation.LIST_STORIES: ("GET", "/api/stories"),
         Operation.CREATE_STORY: ("POST", "/api/stories"),
         Operation.OPEN_STORY: ("GET", "/api/stories/{story}/events"),
