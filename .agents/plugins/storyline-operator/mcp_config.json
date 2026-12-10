@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "storyline-operator": {
+      "url": "https://storyline-app.up.railway.app/mcp",
+      "headers": {
+        "Authorization": "Bearer ${STORYLINE_OPERATOR_TOKEN}"
+      },
+      "variables": [
+        {
+          "name": "STORYLINE_OPERATOR_TOKEN",
+          "title": "Storyline Operator Token",
+          "description": "Bearer token whose SHA-256 digest is set in STORYLINE_OPERATOR_TOKEN_HASHES on Railway."
+        }
+      ]
+    }
+  }
+}
