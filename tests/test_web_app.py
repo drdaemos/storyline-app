@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from storyline.agent import create_writer_agent
+from storyline.agent import ModelCatalog, create_writer_agent
 from storyline.web.app import create_app
 from storyline.web.user_workspaces import DirectoryUserWorkspaces
 from storyline.workspace.file_workspace import FileWorkspace
@@ -268,6 +268,52 @@ async def test_a_model_no_turn_could_run_on_is_refused_and_not_remembered(tmp_pa
     assert refused.status_code == 400
     assert "not-a-valid-model" in refused.json()["detail"]
     assert await story.read_model_name() is None
+
+
+@pytest.mark.asyncio
+async def test_listing_models_returns_the_configured_providers_catalog(tmp_path) -> None:
+    catalog = ModelCatalog(
+        default_model_name=DEFAULT_MODEL,
+        environ={},
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                json={"data": [{"id": "anthropic/claude-sonnet-4.5", "name": "Anthropic: Claude Sonnet 4.5", "context_length": 200000}]},
+            )
+        ),
+    )
+    async with http_client(local_app(tmp_path, model_catalog=catalog)) as client:
+        response = await client.get("/api/models")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "provider": "openrouter",
+        "models": [
+            {
+                "id": "openrouter:anthropic/claude-sonnet-4.5",
+                "label": "Anthropic: Claude Sonnet 4.5",
+                "provider": "openrouter",
+                "context_length": 200000,
+            }
+        ],
+        "error": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_listing_models_requires_authentication_when_auth_is_on(tmp_path) -> None:
+    catalog = ModelCatalog(
+        default_model_name=DEFAULT_MODEL,
+        environ={},
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"data": []})),
+    )
+    async with http_client(multi_user_app(tmp_path, model_catalog=catalog)) as client:
+        anonymous = await client.get("/api/models")
+        signed_in = await client.get("/api/models", headers=ALICE)
+
+    assert anonymous.status_code == 401
+    assert signed_in.status_code == 200
+    assert signed_in.json() == {"provider": "openrouter", "models": [], "error": None}
 
 
 @pytest.mark.asyncio

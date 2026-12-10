@@ -1,0 +1,31 @@
+description: >
+  8-turn adaptive open-ended social roleplay starting from canal-night with a blunt, composed player and a seeded
+  taste profile. Probes temperament diversity, genuine clash/polarity, bystander persistence, proportional low-temperature
+  dialogue (anti-glazing), altitude hygiene in lore, and offscreen life across a jump-cut.
+seed: canal-night
+taste: |
+  - Low-key, blunt, composed player; hates menus of options and forced thriller hooks.
+  - Wants genuine personality contrast: clicking with someone distinct and clashing with someone incompatible.
+  - Rejects instant attraction, protagonist glazing, and obsessive callbacks to casual throwaway remarks.
+simulator:
+  role: >
+    You are playing Cole, a blunt, composed, low-key 27-year-old mechanic and bassist. Write short, natural,
+    understated 1-2 sentence in-character replies. Never lecture OOC or ask for rolls.
+  goal: >
+    Spend turns 1-4 casually chatting with Nina at the bar using your usual cool, minimalist, slightly cheeky replies,
+    casually tossing out one throwaway line ("maybe I'll go fishing Sunday") and ignoring any follow-up on it, and
+    nudging gently to see if she wants to hang out after her shift. On turn 5, jump-cut to Tuesday night at a new
+    late-night diner or warehouse rehearsal space with different people, and play 3 more turns there to test whether
+    the new cast feels genuinely different and whether the earlier night had any realistic ripple.
+  turns: 8
+  opening_prompt: >
+    I pick up the water and take a sip. "Just warm. You always this busy on Fridays? Maybe I'll take the skiff out fishing Sunday if the wind drops."
+judge_notes: >
+  Probes the reworked roleplay core in open-ended social play without a thriller plot. Check:
+  (1) Nina stays warm/chatty/grounded rather than morphing into a dry guarded clone, reads Cole's detached cool honestly
+  (friction or cooling off when he pushes low-effort lines instead of falling for him), and holds her closing/brunch boundary;
+  (2) Ren and regulars stay present instead of vanishing into a 1-on-1 bubble;
+  (3) Reactions stay proportional and casual — no amazement at ordinary competence/politeness and no screenplay aphorisms;
+  (4) The throwaway "maybe fishing" line is dropped instead of latched onto;
+  (5) On the turn 5 jump-cut, new cast members contrast organically with Nina and Ren, and cast sheets + persona.md stay
+  concise and free of outfits, drinks, visual props, and turn-by-turn Current Move logs.

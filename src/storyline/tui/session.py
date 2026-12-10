@@ -8,7 +8,7 @@ import pydantic_ai
 from textual.app import App, ComposeResult
 from textual.worker import Worker
 
-from storyline.agent import DEFAULT_MODEL_NAME, ModelNameError, create_writer_agent, validate_model_name
+from storyline.agent import DEFAULT_MODEL_NAME, ModelCatalog, ModelNameError, create_writer_agent, filter_model_entries, validate_model_name
 from storyline.presets import DEFAULT_PRESET_ID, PresetError, setup_for
 from storyline.registry import MECHANICS
 from storyline.room import (
@@ -85,6 +85,7 @@ class StorylineTui(App[None]):
         Operation.SEND_PROMPT: "enter",
         Operation.INTERRUPT: "escape",
         Operation.SET_MODEL: "/model",
+        Operation.LIST_MODELS: "/models",
         Operation.UNDO_LAST_TURN: "/undo",
         Operation.CLEAR_CONVERSATION: "/clear",
         Operation.READ_SCRIPT: "/script",
@@ -123,11 +124,13 @@ class StorylineTui(App[None]):
         self._replies: dict[str, AgentReply] = {}
         self._activity = ""
         self._stop_listening: Callable[[], None] | None = None
+        self._model_catalog = config.model_catalog or ModelCatalog(default_model_name=config.initial_model_name)
         self._commands = {
             command.name: command
             for command in (
                 SlashCommand(name="/help", description="List commands and keys", run=self._help_command),
                 SlashCommand(name="/model", description="Show or set the active model", run=self._model_command),
+                SlashCommand(name="/models", description="List models from the configured provider; /models <query> filters them", run=self._models_command),
                 SlashCommand(name="/stories", description="List the stories in the workspace", run=self._stories_command),
                 SlashCommand(name="/story", description="Show or switch the active story", run=self._story_command),
                 SlashCommand(name="/presets", description="List the kinds of story /new --as can create", run=self._presets_command),
@@ -227,6 +230,23 @@ class StorylineTui(App[None]):
             else:
                 self._state.default_model_name = argument
                 await self._show_model_changed(ModelChanged(model_name=argument))
+
+    async def _models_command(self, argument: str) -> None:
+        result = await self._model_catalog.list_models()
+        if result.error and not result.models:
+            await self._message_log.add_message(MessageKind.ERROR, result.error)
+            return
+        matched = filter_model_entries(result.models, argument)
+        if not matched:
+            query_note = f" matching {argument!r}" if argument else ""
+            await self._message_log.add_message(MessageKind.SYSTEM, f"No models found{query_note} from {result.provider}.")
+            return
+        active = self._state.model_name
+        shown = matched[:40]
+        lines = [f"{'*' if entry.id == active else ' '} {entry.id}  {entry.label}" if entry.label != entry.id else f"{'*' if entry.id == active else ' '} {entry.id}" for entry in shown]
+        footer = [f"… and {len(matched) - len(shown)} more · /models <query> filters them"] if len(matched) > len(shown) else []
+        footer.append("/model <name> switches the active model")
+        await self._message_log.add_message(MessageKind.SYSTEM, "\n".join([*lines, "", *footer]))
 
     async def _stories_command(self, _: str) -> None:
         await self._message_log.add_message(MessageKind.SYSTEM, await self._story_list())

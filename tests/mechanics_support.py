@@ -72,7 +72,7 @@ async def story_with(path: Path, preset: str = "roleplay", mechanics: tuple[str,
 
 async def run_turn(story: FileStory, model: FunctionModel, prompt: str = "Go.", *, replacing: Mapping[str, Mechanic] | None = None) -> tuple[WritingSession, TurnOutcome | None, list[ToolReturnPart]]:
     """Run one turn of the writer on ``model``; ``replacing`` swaps registered mechanics for instances the test configured."""
-    session = await WritingSession.open(story=story, agent=create_writer_agent(), model=model, registry={**MECHANICS, **(replacing or {})})
+    session = await WritingSession.open(story=story, agent=create_writer_agent(), model=model, registry={**MECHANICS, **(replacing or {})}, roleplay=None)
     turn = session.turn(prompt)
     await turn.run()
     return session, turn.outcome, tool_returns(turn.new_messages)

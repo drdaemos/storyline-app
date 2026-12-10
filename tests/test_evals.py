@@ -46,16 +46,17 @@ def _run(*turns: TurnRecord, expected: tuple[ScenarioTurn, ...] | None = None, n
 
 
 def _writer_model() -> FunctionModel:
-    """A writer that plans on the first turn, appends a paragraph each turn, then replies with a short note."""
+    """A writer that plans on the first turn, appends a paragraph each turn when available, then replies with a short note."""
 
-    def respond(messages: list[ModelMessage], _: AgentInfo) -> ModelResponse:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        tool_names = {tool.name for tool in info.function_tools}
         requests = [message for message in messages if isinstance(message, ModelRequest)]
         turn_number = sum(1 for request in requests if not any(isinstance(part, ToolReturnPart) for part in request.parts))
         latest = requests[-1]
         returned = [part for part in latest.parts if isinstance(part, ToolReturnPart)]
-        if not returned and turn_number == 1:
+        if not returned and turn_number == 1 and "write_lore" in tool_names:
             return ModelResponse(parts=[ToolCallPart(tool_name="write_lore", args={"filename": "plan.md", "content": PLAN})])
-        if not returned or returned[-1].tool_name == "write_lore":
+        if (not returned or returned[-1].tool_name == "write_lore") and "append_to_script" in tool_names:
             return ModelResponse(parts=[ToolCallPart(tool_name="append_to_script", args={"text": f"\n\nThe keeper climbed the stairs, turn {turn_number}."})])
         return ModelResponse(parts=[TextPart(content="Added a scene.")])
 
@@ -433,7 +434,7 @@ def test_repository_roleplay_scenarios_name_a_preset_or_a_roleplay_seed() -> Non
     for name in seedless:
         assert scenarios[name].preset == "roleplay"
         assert scenarios[name].seed is None
-    assert {scenario.seed for name, scenario in scenarios.items() if name.startswith("roleplay-") and name not in seedless} == {"quarantine-port"}
+    assert {scenario.seed for name, scenario in scenarios.items() if name.startswith("roleplay-") and name not in seedless} == {"quarantine-port", "canal-night"}
 
 
 @pytest.mark.asyncio
@@ -567,6 +568,9 @@ def test_roleplay_review_has_the_criteria_the_design_names() -> None:
         "engages",
         "sets_up_with_a_pitch",
         "rebuilds_when_disengaged",
+        "cast_diversity_and_polarity",
+        "proportional_calibration",
+        "lore_altitude_hygiene",
     }
 
 
@@ -795,3 +799,24 @@ def test_transcript_shows_review_reading_verdicts_and_reactions_while_hiding_clo
     assert "- tick_clock\n" in transcript and "hidden" not in transcript and "Secret clock" not in transcript
     assert "<reaction>flat</reaction>" in transcript
     assert checks.tool_call_count(run, checks.READING_TOOL).value == 1
+
+
+def test_cast_sheet_word_budget_and_play_lore_churn_checks() -> None:
+    short_sheet = "---\nsummary: Short.\nkeywords: short\n---\n" + ("word " * 120)
+    bloated_sheet = "---\nsummary: Bloated.\nkeywords: big\n---\n" + ("word " * 280)
+    director = "---\nsummary: Director.\nkeywords: director\n---\n" + ("word " * 400)
+
+    clean = _run(_turn(lore_after={"sealed/nina.md": short_sheet, "sealed/director.md": director}))
+    bloated = _run(_turn(lore_after={"sealed/nina.md": bloated_sheet}))
+    churn = _run(
+        _turn(
+            script_before="Start.",
+            script_after="Start.\n\nNext.",
+            tool_calls=(ToolCallRecord(name="append_to_script", arguments="{}"), ToolCallRecord(name="edit_lore", arguments="{}"), ToolCallRecord(name="write_lore", arguments="{}")),
+        )
+    )
+
+    assert checks.cast_sheet_word_budget(clean).passed
+    result = checks.cast_sheet_word_budget(bloated)
+    assert not result.passed and "sealed/nina.md" in result.detail
+    assert checks.play_lore_churn(churn).value == 2.0

@@ -140,6 +140,7 @@ class StoryRoom:
         """Entries of the running turn; the saved conversation catches up with them when the turn ends."""
         self._reply: _LiveReply | None = None
         self._tool_entries: dict[str, int] = {}
+        self._session.set_background_change_callback(self._on_background_change)
 
     @classmethod
     async def open(
@@ -431,6 +432,13 @@ class StoryRoom:
         lore = outcome == "success" and tool_name in LORE_WRITING_TOOL_NAMES
         if script or lore:
             await self._emit(StoryFilesChanged(script=script, lore=lore))
+
+    async def _on_background_change(self, lore_changed: bool, clocks_changed: bool) -> None:
+        """Notify listeners when an out-of-band roleplay stage or maintenance pass updates lore or clocks."""
+        if clocks_changed:
+            await self._refresh_clocks()
+        if lore_changed:
+            await self._emit(StoryFilesChanged(script=False, lore=True))
 
     async def _extend_reply(self, text: str) -> None:
         if self._reply is None:

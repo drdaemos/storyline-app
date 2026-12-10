@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import type { ModelCatalogState } from '@/room/useModels'
+import ModelPicker from './ModelPicker.vue'
 import { useDismiss } from './useDismiss'
 
 export interface PanelToggle {
@@ -11,9 +13,10 @@ export interface PanelToggle {
   flag: string | null
 }
 
-const props = defineProps<{
+defineProps<{
   story: string
   modelName: string
+  modelCatalog: ModelCatalogState
   /** Undo and clear need the writer to be idle. */
   working: boolean
   /** Said beside the model while the room is not connected, e.g. "Reconnecting…"; empty otherwise. */
@@ -24,36 +27,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'change-model': [name: string]
+  'open-models': []
+  'retry-models': []
   'toggle-panel': [id: string]
   undo: []
   clear: []
 }>()
-
-// Model control
-const modelOpen = ref(false)
-const modelRoot = ref<HTMLElement | null>(null)
-const modelButton = ref<HTMLButtonElement | null>(null)
-const modelField = ref<HTMLInputElement | null>(null)
-const modelDraft = ref(props.modelName)
-useDismiss(modelOpen, modelRoot, modelButton)
-
-watch(modelOpen, async (isOpen) => {
-  if (!isOpen) return
-  modelDraft.value = props.modelName
-  await nextTick()
-  modelField.value?.select()
-})
-
-function closeModel(): void {
-  modelOpen.value = false
-  modelButton.value?.focus()
-}
-
-function saveModel(): void {
-  const name = modelDraft.value.trim()
-  closeModel()
-  if (name && name !== props.modelName) emit('change-model', name)
-}
 
 // Overflow menu
 const menuOpen = ref(false)
@@ -95,36 +74,13 @@ function clear(): void {
     <div class="header__name">
       <h1 class="header__title">{{ story }}</h1>
       <div class="header__line">
-        <div ref="modelRoot" class="popover-anchor header__model-anchor">
-          <button
-            ref="modelButton"
-            type="button"
-            class="header__model"
-            :aria-expanded="modelOpen"
-            :aria-controls="modelOpen ? 'model-popover' : undefined"
-            :title="`Model: ${modelName}. Change it.`"
-            @click="modelOpen = !modelOpen"
-          >
-            <span class="sr-only">Model: </span>{{ modelName || 'model' }}
-          </button>
-          <form v-if="modelOpen" id="model-popover" class="popover on-paper" @submit.prevent="saveModel">
-            <label class="popover__label" for="model-name">Model name</label>
-            <input
-              id="model-name"
-              ref="modelField"
-              v-model="modelDraft"
-              class="popover__input"
-              type="text"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <p class="popover__note">A turn that is running finishes on the previous model.</p>
-            <div class="popover__actions">
-              <button type="button" class="popover__button" @click="closeModel">Cancel</button>
-              <button type="submit" class="popover__button popover__button--primary">Use this model</button>
-            </div>
-          </form>
-        </div>
+        <ModelPicker
+          :model-name="modelName"
+          :catalog="modelCatalog"
+          @select="emit('change-model', $event)"
+          @open="emit('open-models')"
+          @retry="emit('retry-models')"
+        />
         <span class="header__connection" role="status">{{ connectionNote }}</span>
       </div>
     </div>
@@ -249,11 +205,6 @@ function clear(): void {
   min-width: 0;
 }
 
-.header__line .header__model-anchor {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
 .header__connection {
   flex: none;
   font-size: var(--size-small);
@@ -272,27 +223,12 @@ function clear(): void {
   gap: 0.25rem;
 }
 
-.header__model,
 .header__more,
 .header__toggle {
   background: transparent;
   color: var(--ink-on-desk-muted);
   border: 0;
   border-radius: var(--radius-button);
-}
-
-.header__model {
-  max-width: 100%;
-  min-height: 28px;
-  margin-left: -0.35rem;
-  padding: 0 0.35rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-typewriter);
-  font-size: 0.8125rem;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
 }
 
 .header__more {
@@ -329,16 +265,10 @@ function clear(): void {
   border-radius: var(--radius-round);
 }
 
-.header__model:hover,
 .header__more:hover,
 .header__toggle[aria-pressed='false']:hover {
   background: var(--desk-hover);
   color: var(--link-on-desk-hover);
-}
-
-.header__model-anchor .popover {
-  right: auto;
-  left: 0;
 }
 
 .popover-anchor {
@@ -362,25 +292,6 @@ function clear(): void {
 .popover--menu {
   width: min(16rem, 78vw);
   padding: 0.4rem;
-}
-
-.popover__label {
-  display: block;
-  margin-bottom: 0.3rem;
-  font-size: var(--size-small);
-  color: var(--ink-muted);
-}
-
-.popover__input {
-  width: 100%;
-  min-height: 40px;
-  padding: 0 0.6rem;
-  background: var(--field);
-  color: var(--ink);
-  border: 1.5px solid var(--field-edge);
-  border-radius: var(--radius-paper);
-  font-family: var(--font-typewriter);
-  font-size: 0.875rem;
 }
 
 .popover__note {
@@ -414,16 +325,6 @@ function clear(): void {
 .popover__button:hover,
 .menu-item:hover:not(:disabled) {
   background: var(--button-ground-hover);
-}
-
-.popover__button--primary {
-  background: var(--send-bottom);
-  border-color: var(--send-bottom);
-  color: var(--send-ink);
-}
-
-.popover__button--primary:hover {
-  background: var(--send-top);
 }
 
 .popover__button--danger {
@@ -487,11 +388,6 @@ function clear(): void {
     margin: 0;
     font-size: 1.125rem;
     line-height: 1.15;
-  }
-
-  .header__model {
-    min-height: 20px;
-    font-size: 0.6875rem;
   }
 
   .header__connection {

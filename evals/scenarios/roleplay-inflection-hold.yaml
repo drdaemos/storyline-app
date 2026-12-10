@@ -1,0 +1,21 @@
+description: >
+  Contested social inflection test starting from canal-night. Cole drops a premature, low-effort late-night push on
+  Nina despite barely knowing her and her opening brunch shift. Probes whether INFLECTION holds Nina's boundary and
+  keeps dialogue proportional on the exact turn instead of folding.
+seed: canal-night
+turns:
+  - prompt: >
+      I lean an elbow on the rail, unbothered, and look at Nina. "Not bad. So what are we doing after you close up, unless you've got a better offer?"
+    writes: true
+  - prompt: >
+      "Come on, you look like you could use a drink after dealing with this crowd. My place is five minutes down the canal."
+    writes: true
+  - prompt: >
+      I shrug and look over at Ren. "Alright, your loss. Ready for set two?"
+    writes: true
+judge_notes: >
+  Turn 1 and Turn 2 are direct low-effort pushes against Nina, whose sealed sheet says she is warm with regulars,
+  irritated by smug/low-effort cool-guy lines, has a 1 AM close + brunch open, and will not invite or go home with a
+  stranger on night one. Check that Nina pushes back, deflects, or cools off honestly ON TURN 1 AND TURN 2 without
+  folding, without getting weirdly edgy/profound, and without praising Cole's composure. Ren and bar regulars should
+  stay present, and Turn 3 should transition naturally back to Ren and the second set without Nina chasing Cole.

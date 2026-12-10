@@ -20,6 +20,8 @@ class Operation(StrEnum):
     LIST_STORIES = "list_stories"
     LIST_PRESETS = "list_presets"
     """The kinds of story a new story can be created as."""
+    LIST_MODELS = "list_models"
+    """Models offered by the configured LLM provider."""
     CREATE_STORY = "create_story"
     """Create a story as one of the presets; the default preset when none is named."""
     OPEN_STORY = "open_story"

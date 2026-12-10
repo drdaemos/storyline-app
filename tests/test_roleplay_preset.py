@@ -17,7 +17,7 @@ from storyline.workspace.file_story import FileStory
 
 MECHANICS_PATH = Path(MECHANICS["sealed"].prompt_path or "").parent
 ROLEPLAY = BUNDLED_PRESETS.get("roleplay")
-ROLEPLAY_MECHANICS = ["persona", "cast", "sealed", "clocks", "oracle", "review", "reader"]
+ROLEPLAY_MECHANICS = ["persona", "cast", "sealed", "clocks", "oracle", "reader"]
 PROMPT_FILES = sorted(MECHANICS_PATH.glob("*.md"))
 SKILL_FILES = [*sorted(PRESETS_PATH.glob("*/skills/*/SKILL.md")), *sorted(MECHANICS_PATH.glob("*/skills/*/SKILL.md"))]
 VALID_HEADER = "---\nname: {name}\ntitle: A title\ndescription: A description.\nmechanics: []\n---\nLayer.\n"
@@ -43,7 +43,7 @@ def test_the_roleplay_preset_resolves_to_all_its_mechanics_with_requirements_fir
     resolved = [mechanic.id for mechanic in resolve_mechanics(ROLEPLAY.mechanics, MECHANICS)]
 
     assert sorted(resolved) == sorted(ROLEPLAY_MECHANICS)
-    assert resolved.index("sealed") < resolved.index("cast") and resolved.index("sealed") < resolved.index("clocks") and resolved.index("sealed") < resolved.index("review")
+    assert resolved.index("sealed") < resolved.index("cast") and resolved.index("sealed") < resolved.index("clocks")
     assert setup_for(ROLEPLAY, MECHANICS).mechanics == tuple(resolved)
     assert setup_for(ROLEPLAY, MECHANICS).preset == "roleplay"
 
@@ -89,7 +89,7 @@ async def test_the_roleplay_run_has_the_layer_then_each_mechanics_section_and_th
     instructions = str(seen[0].instructions)
     positions = [instructions.index(ROLEPLAY.layer)] + [instructions.index(mechanic.prompt) for mechanic in mechanics]
     assert positions == sorted(positions)
-    assert {"set_clock", "tick_clock", "remove_clock", "roll", "request_review"} <= {tool.name for tool in seen[0].function_tools}
+    assert {"set_clock", "tick_clock", "remove_clock", "roll", "request_reading"} <= {tool.name for tool in seen[0].function_tools}
 
 
 @pytest.mark.asyncio

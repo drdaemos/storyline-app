@@ -14,6 +14,7 @@ from storyline.web.schemas import (
     LoreList,
     LoreText,
     ModelChoice,
+    ModelList,
     PresetList,
     PromptRequest,
     ReactionRequest,
@@ -42,6 +43,10 @@ def create_api_router(*, authenticator: Authenticator, service: StoryService, ke
     @route(Operation.LIST_PRESETS, response_model=PresetList)
     async def list_presets(user_id: user) -> PresetList:
         return service.list_presets()
+
+    @route(Operation.LIST_MODELS, response_model=ModelList)
+    async def list_models(user_id: user) -> ModelList:
+        return await service.list_models()
 
     @route(Operation.LIST_STORIES, response_model=StoryList)
     async def list_stories(user_id: user) -> StoryList:

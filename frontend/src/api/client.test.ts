@@ -6,6 +6,7 @@ import {
   interrupt,
   isTransientError,
   listLore,
+  listModels,
   PROMPT_TIMEOUT,
   listPresets,
   listStories,
@@ -77,6 +78,17 @@ describe('API client', () => {
     const calls = mockFetch(() => json({ presets }))
     expect(await listPresets()).toEqual({ presets })
     expect(calls[0]).toMatchObject({ url: '/api/presets', method: 'GET' })
+  })
+
+  it('lists models from the configured provider', async () => {
+    const body = {
+      provider: 'openrouter',
+      models: [{ id: 'openrouter:anthropic/claude-sonnet-4.5', label: 'Anthropic: Claude Sonnet 4.5', provider: 'openrouter', context_length: 200000 }],
+      error: null,
+    }
+    const calls = mockFetch(() => json(body))
+    expect(await listModels()).toEqual(body)
+    expect(calls[0]).toMatchObject({ url: '/api/models', method: 'GET' })
   })
 
   it('reads a sealed lore file by path, keeping the slash', async () => {

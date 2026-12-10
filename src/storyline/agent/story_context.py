@@ -21,6 +21,8 @@ from storyline.workspace.text_edit import Paragraph, paragraphs
 
 SNAPSHOT_OPEN = "<story-snapshot>"
 SNAPSHOT_CLOSE = "</story-snapshot>"
+TABLE_SNAPSHOT_OPEN = "<table-snapshot>"
+TABLE_SNAPSHOT_CLOSE = "</table-snapshot>"
 TAIL_CHARACTERS = 4000
 HEADING_LIMIT = 40
 PLAN_FILENAME = "plan.md"
@@ -130,8 +132,18 @@ def story_snapshot(
 
 
 def is_snapshot_item(item: UserContent) -> bool:
-    """Whether one part of a user prompt is a generated ``<story-snapshot>…</story-snapshot>`` block."""
-    return isinstance(item, str) and item.startswith(SNAPSHOT_OPEN) and item.rstrip().endswith(SNAPSHOT_CLOSE)
+    """Whether one part of a user prompt is a generated snapshot block (story or table)."""
+    if not isinstance(item, str):
+        return False
+    stripped = item.rstrip()
+    return (item.startswith(SNAPSHOT_OPEN) and stripped.endswith(SNAPSHOT_CLOSE)) or (
+        item.startswith(TABLE_SNAPSHOT_OPEN) and stripped.endswith(TABLE_SNAPSHOT_CLOSE)
+    )
+
+
+def is_table_snapshot_item(item: UserContent) -> bool:
+    """Whether one part of a user prompt is a table-lane ``<table-snapshot>…</table-snapshot>`` block."""
+    return isinstance(item, str) and item.startswith(TABLE_SNAPSHOT_OPEN) and item.rstrip().endswith(TABLE_SNAPSHOT_CLOSE)
 
 
 def visible_prompt_text(content: str | Sequence[UserContent]) -> str | None:

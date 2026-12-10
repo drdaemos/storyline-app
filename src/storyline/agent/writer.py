@@ -19,6 +19,7 @@ DEFAULT_MODEL_NAME = "openrouter:meta/muse-spark-1.3"
 WRITER_PROMPT_PATH = Path(__file__).with_name("prompts") / "writer.md"
 WRITER_INSTRUCTIONS = WRITER_PROMPT_PATH.read_text(encoding="utf-8")
 WRITER_SKILLS_PATH = Path(__file__).with_name("skills")
+ROLEPLAY_PROMPTS_PATH = Path(__file__).with_name("roleplay") / "prompts"
 SUBAGENT_PROMPT_PATHS = (
     Path(__file__).parent.parent / "mechanics" / "reviewer.md",
     Path(__file__).parent.parent / "mechanics" / "reader_agent.md",
@@ -69,6 +70,8 @@ def catalog_prompt_version(
     for path in SUBAGENT_PROMPT_PATHS:
         if path.is_file():
             parts.append(f"{path.name}\n{path.read_text(encoding='utf-8')}")
+    if ROLEPLAY_PROMPTS_PATH.is_dir():
+        parts += _directory_parts(ROLEPLAY_PROMPTS_PATH)
     return prompt_version("\n\n".join(parts))
 
 

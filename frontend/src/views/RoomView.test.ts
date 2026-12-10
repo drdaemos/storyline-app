@@ -9,6 +9,8 @@ vi.mock('@/api/client', async (importOriginal) => ({
   openStory: vi.fn(),
   sendPrompt: vi.fn(),
   interrupt: vi.fn(),
+  listModels: vi.fn(),
+  setModel: vi.fn(),
   readScript: vi.fn(),
   listLore: vi.fn(),
   readLore: vi.fn(),
@@ -52,6 +54,8 @@ function mountRoom() {
   vi.mocked(client.readScript).mockResolvedValue({ text: 'The ferry had stopped.' })
   vi.mocked(client.listLore).mockResolvedValue({ files: [] })
   vi.mocked(client.readLore).mockRejectedValue(new client.ApiError(404, 'No such file.'))
+  vi.mocked(client.listModels).mockResolvedValue({ provider: 'openrouter', models: [], error: null })
+  vi.mocked(client.setModel).mockResolvedValue(undefined)
   return mount(RoomView, {
     props: { name: 'tale' },
     global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
@@ -284,5 +288,41 @@ describe('RoomView', () => {
     handlers.onSnapshot(SNAPSHOT)
     await flushPromises()
     expect(wrapper.get('[data-pane="book"]').find('.room__tab-mark').exists()).toBe(false)
+  })
+
+  it('loads provider models on opening the model picker, filters them, and switches on select', async () => {
+    const wrapper = mountRoom()
+    vi.mocked(client.listModels).mockResolvedValue({
+      provider: 'openrouter',
+      models: [
+        {
+          id: 'openrouter:anthropic/claude-sonnet-4.5',
+          label: 'Anthropic: Claude Sonnet 4.5',
+          provider: 'openrouter',
+          context_length: 200_000,
+        },
+        {
+          id: 'openrouter:google/gemini-2.5-pro',
+          label: 'Google: Gemini 2.5 Pro',
+          provider: 'openrouter',
+          context_length: 1_048_576,
+        },
+      ],
+      error: null,
+    })
+    handlers.onSnapshot(SNAPSHOT)
+    await flushPromises()
+
+    await wrapper.get('.picker__trigger').trigger('click')
+    await flushPromises()
+    expect(client.listModels).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('#model-search').setValue('gemini')
+    const options = wrapper.findAll('[role="option"]')
+    expect(options).toHaveLength(1)
+    await options[0]!.trigger('click')
+    await flushPromises()
+
+    expect(client.setModel).toHaveBeenCalledWith('tale', 'openrouter:google/gemini-2.5-pro')
   })
 })

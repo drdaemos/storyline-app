@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import BookPane from '@/components/BookPane.vue'
 import ConversationPane from '@/components/ConversationPane.vue'
 import { isWorking } from '@/room/roomState'
+import { useModels } from '@/room/useModels'
 import { useRoom } from '@/room/useRoom'
 import { useStoryFiles } from '@/room/useStoryFiles'
 
@@ -11,6 +12,7 @@ const props = defineProps<{ name: string }>()
 
 const story = toRef(props, 'name')
 const room = useRoom(story)
+const models = useModels()
 const state = computed(() => room.state.value)
 const files = useStoryFiles({
   story,
@@ -79,7 +81,7 @@ watchEffect(() => {
       </nav>
 
       <div class="room__pane room__pane--conversation">
-        <ConversationPane :room="room" :story="name" />
+        <ConversationPane :room="room" :models="models" :story="name" />
       </div>
       <div class="room__pane room__pane--book">
         <BookPane :files="files" :working="working" />
