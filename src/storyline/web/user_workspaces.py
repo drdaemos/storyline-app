@@ -1,9 +1,11 @@
 """Which stories a user can reach."""
 
+import asyncio
 import re
 from pathlib import Path
 from typing import Protocol
 
+from storyline.web.auth import LOCAL_USER_ID
 from storyline.web.errors import InvalidUserIdError
 from storyline.workspace import Workspace
 from storyline.workspace.file_workspace import FileWorkspace
@@ -18,6 +20,9 @@ class UserWorkspaces(Protocol):
     def workspace_for(self, user_id: str) -> Workspace:
         """Return the workspace of ``user_id``."""
 
+    async def list_users(self) -> tuple[str, ...]:
+        """Return every known user id, sorted."""
+
 
 class LocalUserWorkspaces:
     """Authentication switched off: the one local user works in an ordinary workspace, shared with the terminal interface."""
@@ -27,6 +32,9 @@ class LocalUserWorkspaces:
 
     def workspace_for(self, user_id: str) -> Workspace:
         return self._workspace
+
+    async def list_users(self) -> tuple[str, ...]:
+        return (LOCAL_USER_ID,)
 
 
 class DirectoryUserWorkspaces:
@@ -44,3 +52,21 @@ class DirectoryUserWorkspaces:
             # One object per user, so every request shares its write lock.
             workspace = self._workspaces[user_id] = FileWorkspace(root=self._users_root / user_id)
         return workspace
+
+    async def list_users(self) -> tuple[str, ...]:
+        return await asyncio.to_thread(self._list_users)
+
+    def _list_users(self) -> tuple[str, ...]:
+        if not self._users_root.is_dir():
+            return ()
+        return tuple(
+            sorted(
+                path.name
+                for path in self._users_root.iterdir()
+                if not path.is_symlink()
+                and path.is_dir()
+                and USER_ID_PATTERN.fullmatch(path.name) is not None
+                and path.resolve().is_relative_to(self._users_root)
+            )
+        )
+

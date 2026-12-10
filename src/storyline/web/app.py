@@ -2,7 +2,7 @@
 
 import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import uvicorn
@@ -12,9 +12,12 @@ from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
 from storyline.agent import DEFAULT_MODEL_NAME, create_writer_agent
+from storyline.inspect import StoryInspectionService
 from storyline.observability import configure_tracing
 from storyline.web.auth import Authenticator
 from storyline.web.errors import register_error_handlers
+from storyline.web.operator_auth import OperatorAuthenticator
+from storyline.web.operator_mcp import create_operator_mcp
 from storyline.web.room_host import RoomHost
 from storyline.web.routes import create_api_router
 from storyline.web.service import StoryService
@@ -37,16 +40,25 @@ def create_app(
     model: Model | str | None = None,
     static_dir: Path | None = None,
     keepalive_seconds: float = KEEPALIVE_SECONDS,
+    operator_authenticator: OperatorAuthenticator | None = None,
 ) -> FastAPI:
     """Build the web app around its collaborators; ``model`` runs every turn on that model (tests pass a fake)."""
     rooms = RoomHost(workspaces=workspaces, agent=agent, default_model_name=default_model_name, model=model)
+    operator_mcp = (
+        create_operator_mcp(authenticator=operator_authenticator, service=StoryInspectionService(workspaces, is_room_open=rooms.is_open))
+        if operator_authenticator is not None
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        try:
-            yield
-        finally:
-            await rooms.shutdown()
+        async with AsyncExitStack() as stack:
+            if operator_mcp is not None:
+                await stack.enter_async_context(operator_mcp.lifespan())
+            try:
+                yield
+            finally:
+                await rooms.shutdown()
 
     app = FastAPI(lifespan=lifespan)
     app.state.rooms = rooms
@@ -59,6 +71,8 @@ def create_app(
 
     service = StoryService(workspaces=workspaces, rooms=rooms)
     app.include_router(create_api_router(authenticator=authenticator, service=service, keepalive_seconds=keepalive_seconds))
+    if operator_mcp is not None:
+        app.router.routes.append(operator_mcp.route)
     mount_frontend(app, static_dir if static_dir is not None else default_static_dir())
     return app
 
@@ -74,6 +88,7 @@ def create_app_from_environment() -> FastAPI:
         agent=create_writer_agent(model_name=settings.default_model_name),
         default_model_name=settings.default_model_name,
         static_dir=settings.frontend_dir(),
+        operator_authenticator=settings.operator_authenticator(),
     )
 
 
@@ -89,5 +104,7 @@ def run_server(*, port: int, reload: bool, host: str = "127.0.0.1", workspace: s
         os.environ[DATA_DIR_ENV_VAR] = data_dir
     settings = WebSettings.from_environment()
     settings.authenticator()
+    settings.operator_authenticator()
     settings.user_workspaces()
     uvicorn.run(APP_FACTORY_PATH, factory=True, host=host, port=port, reload=reload, timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS)
+

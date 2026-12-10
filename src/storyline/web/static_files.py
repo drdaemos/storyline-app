@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 INDEX_FILENAME = "index.html"
-API_PREFIX = "api"
+RESERVED_PREFIXES = ("api", "mcp")
 ASSETS_PREFIX = "assets/"
 IMMUTABLE_CACHE = {"Cache-Control": "public, max-age=31536000, immutable"}
 NO_CACHE = {"Cache-Control": "no-cache"}
@@ -18,7 +18,7 @@ def default_static_dir() -> Path:
 
 
 def mount_frontend(app: FastAPI, static_dir: Path) -> bool:
-    """Serve ``static_dir`` at ``/``, answering paths that are not files with ``index.html``; ``/api`` paths stay API errors.
+    """Serve ``static_dir`` at ``/``, answering paths that are not files with ``index.html``; ``/api`` and ``/mcp`` stay 404s.
 
     Register this after every other route. Returns whether there was a frontend to serve.
     """
@@ -29,7 +29,7 @@ def mount_frontend(app: FastAPI, static_dir: Path) -> bool:
 
     @app.get("/{path:path}", include_in_schema=False)
     async def frontend(path: str) -> FileResponse:
-        if path == API_PREFIX or path.startswith(f"{API_PREFIX}/") or "\x00" in path:
+        if any(path == prefix or path.startswith(f"{prefix}/") for prefix in RESERVED_PREFIXES) or "\x00" in path:
             raise HTTPException(status_code=404, detail="Not Found")
         try:
             requested = (root / path).resolve()

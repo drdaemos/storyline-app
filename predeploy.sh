@@ -18,6 +18,7 @@ index = settings.frontend_dir() / "index.html"
 if not index.is_file():
     raise SystemExit(f"No built frontend at {index}: run ./build.sh first.")
 settings.authenticator()
+settings.operator_authenticator()
 settings.user_workspaces()
 validate_model_name(settings.default_model_name)
 create_writer_agent(model_name=settings.default_model_name)

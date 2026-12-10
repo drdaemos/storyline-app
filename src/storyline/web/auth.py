@@ -56,7 +56,7 @@ class ClerkAuthenticator:
         )
 
     async def authenticate(self, headers: Mapping[str, str]) -> str:
-        token = _bearer_token(headers)
+        token = bearer_token(headers)
         if token is None:
             raise AuthenticationError("Sign in to use Storyline.")
         # Verification can fetch signing keys over the network, so it must not block the event loop.
@@ -76,10 +76,12 @@ class ClerkAuthenticator:
             raise AuthenticationError("The session token could not be verified.") from error
 
 
-def _bearer_token(headers: Mapping[str, str]) -> str | None:
+def bearer_token(headers: Mapping[str, str]) -> str | None:
+    """Return the token from an ``Authorization: Bearer <token>`` header, or None."""
     header = headers.get("authorization")
     if header is None:
         header = next((value for key, value in headers.items() if key.lower() == "authorization"), "")
     scheme, _, token = header.strip().partition(" ")
     token = token.strip()
     return token if scheme.lower() == "bearer" and token else None
+

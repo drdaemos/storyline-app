@@ -124,6 +124,10 @@ class RoomHost:
         """How many rooms are open now."""
         return len(self._rooms)
 
+    def is_open(self, user_id: str, story_name: str) -> bool:
+        """Return whether ``(user_id, story_name)`` currently has an open room."""
+        return (user_id, story_name) in self._rooms
+
     def _lock_for(self, key: RoomKey) -> asyncio.Lock:
         lock = self._key_locks.get(key)
         if lock is None:

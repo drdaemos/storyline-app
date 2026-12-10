@@ -282,3 +282,11 @@ class Workspace(Protocol):
 
     async def write_active_story(self, *, name: str) -> None:
         """Record the story that is active now."""
+
+    async def read_taste(self) -> str:
+        """Return the user's taste profile for this workspace; empty before it is written."""
+
+    async def write_taste(self, *, content: str) -> None:
+        """Replace the user's taste profile for this workspace."""
+
+

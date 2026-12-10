@@ -10,9 +10,9 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 
 from storyline.workspace.atomic_file import atomic_write
-from storyline.workspace.contracts import StorySelectionError, StorySetup
+from storyline.workspace.contracts import StorySelectionError, StorySetup, TasteProfileError
 from storyline.workspace.file_story import SETUP_FILENAME, FileStory
-from storyline.workspace.taste import TASTE_FILENAME
+from storyline.workspace.taste import TASTE_FILENAME, checked_taste
 
 STATE_DIRECTORY = ".storyline"
 STATE_FILENAME = "state.json"
@@ -69,6 +69,31 @@ class FileWorkspace:
         state = WorkspaceState(active_story=name).model_dump_json().encode("utf-8")
         async with self._write_lock:
             await asyncio.to_thread(partial(atomic_write, self.state_path, state))
+
+    async def read_taste(self) -> str:
+        """Return the user's taste profile; empty before it is written."""
+        return await asyncio.to_thread(self._read_taste)
+
+    def _read_taste(self) -> str:
+        if not self.taste_path.is_file():
+            return ""
+        try:
+            return self.taste_path.read_text(encoding="utf-8")
+        except (FileNotFoundError, IsADirectoryError):
+            return ""
+
+    async def write_taste(self, *, content: str) -> None:
+        """Replace the user's taste profile for this workspace."""
+        encoded = checked_taste(content).encode("utf-8")
+
+        def write() -> None:
+            if self.taste_path.exists() and not self.taste_path.is_file():
+                raise TasteProfileError("The workspace's taste.md path is not a regular file.")
+            atomic_write(self.taste_path, encoded)
+
+        async with self._write_lock:
+            await asyncio.to_thread(write)
+
 
     def _list_stories(self) -> tuple[str, ...]:
         if not self.root.is_dir():
