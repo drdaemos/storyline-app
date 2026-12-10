@@ -51,7 +51,11 @@ class TableRunResult:
     usage: RunUsage
 
 
-def _table_toolset(handoffs: list[TableHandoff]) -> FunctionToolset[Story]:
+def _table_toolset(
+    handoffs: list[TableHandoff],
+    *,
+    on_handoff_queued: Callable[[], None] | None = None,
+) -> FunctionToolset[Story]:
     toolset = FunctionToolset[Story](id="roleplay_table_workspace")
     for name in TABLE_TOOL_NAMES:
         toolset.add_tool(WRITER_TOOLSET.tools[name])
@@ -68,6 +72,8 @@ def _table_toolset(handoffs: list[TableHandoff]) -> FunctionToolset[Story]:
             ic_prompt: The in-character opening prompt or player move to run in play.
         """
         handoffs.append(TableHandoff(stage_needed=stage_needed, ic_prompt=ic_prompt.strip()))
+        if on_handoff_queued is not None:
+            on_handoff_queued()
         return "Handoff queued. Keep your table reply empty or minimal so the scene takes over."
 
     return toolset
@@ -91,6 +97,7 @@ class TableAlignAgent:
         stream: bool = True,
         on_start_save: Callable[[ModelRequest], Awaitable[None]] | None = None,
         on_run_changed: Callable[[AgentRun[Story, str] | None], None] | None = None,
+        on_handoff_queued: Callable[[], None] | None = None,
     ) -> AsyncIterator[AgentStreamEvent | HandleResponseEvent | TableRunResult]:
         """Run the table agent, yielding stream events and finishing with a ``TableRunResult``."""
         handoffs: list[TableHandoff] = []
@@ -100,7 +107,7 @@ class TableAlignAgent:
             name="storyline_roleplay_table",
             deps_type=Story,
             instructions=table_instructions(),
-            toolsets=[_table_toolset(handoffs), *extra_toolsets],
+            toolsets=[_table_toolset(handoffs, on_handoff_queued=on_handoff_queued), *extra_toolsets],
             capabilities=[WebSearch()],
             model_settings=OpenRouterModelSettings(
                 max_tokens=WRITER_MAX_OUTPUT_TOKENS,

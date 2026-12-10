@@ -157,6 +157,7 @@ class WritingTurn:
         self._roleplay = roleplay
         self._on_background_change = on_background_change
         self._run: AgentRun[Story, str] | None = None
+        self._accepts_enqueue = False
         self._cancel_requested = False
         self._enqueued: list[_EnqueuedPrompt] = []
         self._outcome: TurnOutcome | None = None
@@ -265,6 +266,7 @@ class WritingTurn:
                             toolsets=[mechanic_toolset(self._registry), *setup.assembly.toolsets],
                         ) as run:
                             self._run = run
+                            self._accepts_enqueue = True
                             for enqueued in self._enqueued:
                                 self._hand_over(enqueued)
                             if self._cancel_requested:
@@ -281,6 +283,7 @@ class WritingTurn:
                                             async for event in events:
                                                 yield self._translate(event)
                     finally:
+                        self._accepts_enqueue = False
                         self._run = None
                     break
                 except UnexpectedModelBehavior as error:
@@ -329,6 +332,7 @@ class WritingTurn:
                 if len(full) > len(previous):
                     await self._history.save(full)
         finally:
+            self._accepts_enqueue = False
             self._run = None
 
     async def _drive_roleplay(self, setup: RunSetup, *, stream: bool) -> AsyncIterator[TurnEvent]:
@@ -361,6 +365,7 @@ class WritingTurn:
                 return
 
             effective_prompt = self._prompt
+            visible_user_prompt = self._prompt
             run_stage = route.lane == "transition"
             run_inflection = route.lane == "play_inflection"
 
@@ -374,8 +379,16 @@ class WritingTurn:
 
                 def _set_active_run(active: AgentRun[Story, str] | None) -> None:
                     self._run = active
-                    if active is not None and self._cancel_requested:
-                        active.cancel()
+                    self._accepts_enqueue = active is not None and not mixed
+                    if active is not None:
+                        if self._accepts_enqueue:
+                            for enqueued in self._enqueued:
+                                self._hand_over(enqueued)
+                        if self._cancel_requested:
+                            active.cancel()
+
+                def _stop_table_enqueues() -> None:
+                    self._accepts_enqueue = False
 
                 async for item in self._roleplay.table_agent.stream_turn(
                     self._story,
@@ -387,13 +400,17 @@ class WritingTurn:
                     stream=stream,
                     on_start_save=_save_table_start,
                     on_run_changed=_set_active_run,
+                    on_handoff_queued=_stop_table_enqueues,
                 ):
                     if isinstance(item, TableRunResult):
                         table_result = item
                     else:
                         yield self._translate(item)
 
+                self._accepts_enqueue = False
                 assert table_result is not None
+                if not stream:
+                    self._mark_delivered_from_messages(table_result.new_messages)
                 usage.incr(table_result.usage)
                 if table_result.handoff is None:
                     await self._history.save([*previous, *table_result.new_messages])
@@ -402,13 +419,17 @@ class WritingTurn:
                     self._usage = usage
                     self._outcome = TurnOutcome.COMPLETED
                     return
-                effective_prompt = table_result.handoff.ic_prompt or self._prompt
+                delivered_at_table = [enqueued.text for enqueued in self._enqueued if enqueued.delivered]
+                if delivered_at_table:
+                    visible_user_prompt = "\n\n".join([self._prompt, *delivered_at_table])
+                effective_prompt = table_result.handoff.ic_prompt or visible_user_prompt
                 run_stage = table_result.handoff.stage_needed
                 run_inflection = False
 
             prep = await self._roleplay.prepare_play(
                 self._story,
                 prompt=effective_prompt,
+                user_prompt=visible_user_prompt,
                 route=route,
                 mechanics=setup.mechanics,
                 primary_model=primary_model,
@@ -445,9 +466,10 @@ class WritingTurn:
                             model_settings=settings,
                             toolsets=extra_toolsets,
                         ) as run:
+                            # Keep PLAY cancellable, but never inject raw mid-turn enqueues directly into
+                            # the taste-blind PLAY lane: queued prompts stay for the next routed turn.
                             self._run = run
-                            for enqueued in self._enqueued:
-                                self._hand_over(enqueued)
+                            self._accepts_enqueue = False
                             if self._cancel_requested:
                                 run.cancel()
                             seen_model_request = False
@@ -474,9 +496,6 @@ class WritingTurn:
                     model_history = [*projected, *prior_turn_messages]
                     user_prompt = None
                     settings = OpenRouterModelSettings(openrouter_reasoning={"effort": RETRY_REASONING_EFFORT})
-                    for enqueued in self._enqueued:
-                        if not enqueued.delivered:
-                            enqueued.delivery_id = None
 
             all_new = [*prior_turn_messages, *run.new_messages()]
             await self._history.save([*previous, *all_new])
@@ -484,8 +503,6 @@ class WritingTurn:
                 await self._roleplay.clear_consumed_pulse(self._story)
             self._reply = run.result.output if run.result is not None else ""
             self._new_messages = all_new
-            if not stream:
-                self._mark_delivered_from_messages(self._new_messages)
             usage.incr(run.usage)
             self._usage = usage
             self._outcome = TurnOutcome.COMPLETED
@@ -517,10 +534,11 @@ class WritingTurn:
                 if len(full) > len(previous):
                     await self._history.save(full)
         finally:
+            self._accepts_enqueue = False
             self._run = None
 
     def _hand_over(self, prompt: _EnqueuedPrompt) -> None:
-        if self._run is not None and prompt.delivery_id is None:
+        if self._accepts_enqueue and self._run is not None and prompt.delivery_id is None:
             try:
                 prompt.delivery_id = self._run.enqueue(prompt.text)
             except UserError:

@@ -11,7 +11,7 @@ from pydantic_ai import ModelRequest, ModelResponse, TextPart, ToolCallPart, Too
 from pydantic_ai.messages import ModelMessage, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
-from storyline.agent import TurnOutcome, WritingSession, create_writer_agent, project_play_history
+from storyline.agent import TurnOutcome, WritingSession, create_writer_agent, project_play_history, visible_prompt_text
 from storyline.agent.roleplay import (
     DIRECTOR_FILENAME,
     PULSE_FILENAME,
@@ -28,10 +28,12 @@ from storyline.agent.roleplay import (
     play_turn_prompt,
 )
 from storyline.agent.roleplay.context import inflection_prompt, stage_prompt
+from storyline.agent.roleplay.stage_agent import StageOutcome, stage_instructions
+from storyline.agent.roleplay.table_agent import table_instructions
 from storyline.mechanics import OracleMechanic, resolve_mechanics
 from storyline.presets import BUNDLED_PRESETS, setup_for
 from storyline.registry import MECHANICS
-from storyline.room import ClocksChanged, RoomEvent, StoryFilesChanged, StoryRoom
+from storyline.room import ClocksChanged, MessageEntry, RoomEvent, StoryFilesChanged, StoryRoom
 from storyline.workspace import Reaction, StorySetup, set_clock
 from storyline.workspace.file_story import FileStory
 
@@ -645,3 +647,230 @@ async def test_transition_loads_newly_minted_cast_without_pulling_offscreen_or_s
     assert "### sealed/toby.md" in active_section
     assert "### sealed/val.md" not in active_section
     assert "### sealed/camila.md" not in active_section
+
+
+@pytest.mark.asyncio
+async def test_mid_turn_ooc_prompt_queued_during_stage_never_enters_play_and_routes_to_table_next(tmp_path: Path) -> None:
+    story = await _roleplay_story(tmp_path, with_script=False)
+    stage_entered = asyncio.Event()
+    release_stage = asyncio.Event()
+    play_messages_seen: list[str] = []
+    table_prompts_seen: list[str] = []
+
+    class GatedStage:
+        async def prepare(self, *_args: object, **_kwargs: object) -> StageOutcome:
+            stage_entered.set()
+            await release_stage.wait()
+            return StageOutcome()
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        instructions = str(info.instructions)
+        returned = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart)]
+        if "You route incoming messages in an interactive roleplay session" in instructions:
+            return ModelResponse(parts=[TextPart(content=RouteDecision(lane="table", reason="ooc request").model_dump_json())])
+        if "You are the dramaturg and table partner" in instructions:
+            user_texts = [
+                text
+                for message in messages
+                if isinstance(message, ModelRequest)
+                for part in message.parts
+                if isinstance(part, UserPromptPart) and (text := visible_prompt_text(part.content))
+            ]
+            table_prompts_seen.append("\n".join(user_texts))
+            if any("get to know me first" in text for text in user_texts):
+                return ModelResponse(parts=[TextPart(content="Sure — let's talk at the table first.")])
+            if not returned:
+                return ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            tool_name="enter_scene",
+                            args={"stage_needed": True, "ic_prompt": "Open on a humid Friday night at the dive bar."},
+                            tool_call_id="t-enter",
+                        )
+                    ]
+                )
+            return ModelResponse(parts=[TextPart(content="Handed off.")])
+        # PLAY lane
+        play_messages_seen.extend(
+            str(part.content)
+            for message in messages
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+            if isinstance(part, UserPromptPart)
+        )
+        if not returned:
+            return ModelResponse(parts=[ToolCallPart(tool_name="append_to_script", args={"text": "Rain shines on the asphalt outside."}, tool_call_id="p-write")])
+        return ModelResponse(parts=[TextPart(content="Updated.")])
+
+    async def stream_respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
+        response = respond(messages, info)
+        for index, part in enumerate(response.parts):
+            if isinstance(part, TextPart):
+                yield part.content
+            elif isinstance(part, ToolCallPart):
+                yield {index: DeltaToolCall(name=part.tool_name, json_args=part.args_as_json_str(), tool_call_id=part.tool_call_id)}
+
+    orchestrator = RoleplayOrchestrator(stage_agent=GatedStage(), enable_async_maintenance=False)  # type: ignore[arg-type]
+    session = await WritingSession.open(
+        story=story,
+        agent=create_writer_agent(),
+        model=FunctionModel(respond, stream_function=stream_respond),
+        registry=MECHANICS,
+        roleplay=orchestrator,
+    )
+    room = StoryRoom(session=session)
+
+    await room.send_prompt("Start a Leonida night.")
+    await asyncio.wait_for(stage_entered.wait(), timeout=2.0)
+    await room.send_prompt("Feel free to ask me to get to know me first.")
+    release_stage.set()
+    await asyncio.wait_for(room.wait_until_idle(), timeout=3.0)
+
+    # PLAY never saw the queued OOC message, saw the synthetic handoff in <scene-handoff>, and preserved the user's real Turn 1 text.
+    assert play_messages_seen
+    assert all("get to know me first" not in text for text in play_messages_seen)
+    assert any("<scene-handoff>" in text and "Open on a humid Friday night" in text for text in play_messages_seen)
+
+    # The queued OOC prompt automatically ran as Turn 2 through TABLE.
+    assert any("get to know me first" in text for text in table_prompts_seen)
+    snapshot = room.snapshot()
+    user_entries = [entry.text for entry in snapshot.entries if isinstance(entry, MessageEntry) and entry.role == "user"]
+    writer_entries = [entry.text for entry in snapshot.entries if isinstance(entry, MessageEntry) and entry.role == "writer"]
+    assert user_entries == ["Start a Leonida night.", "Feel free to ask me to get to know me first."]
+    assert "Sure — let's talk at the table first." in writer_entries
+
+
+@pytest.mark.asyncio
+async def test_mid_turn_prompt_queued_while_table_is_working_is_delivered_to_table(tmp_path: Path) -> None:
+    story = await _roleplay_story(tmp_path, with_script=False)
+    table_started = asyncio.Event()
+    release_table = asyncio.Event()
+    table_seen_texts: list[str] = []
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        instructions = str(info.instructions)
+        assert "You are the dramaturg and table partner" in instructions
+        returned = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart)]
+        user_texts = [
+            text
+            for message in messages
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+            if isinstance(part, UserPromptPart) and (text := visible_prompt_text(part.content))
+        ]
+        table_seen_texts.append(" | ".join(user_texts))
+        if not returned:
+            table_started.set()
+            await release_table.wait()
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_lore", args={}, tool_call_id="t-list")])
+        return ModelResponse(parts=[TextPart(content="Got it — staying at the table.")])
+
+    session = await WritingSession.open(
+        story=story,
+        agent=create_writer_agent(),
+        model=FunctionModel(respond),
+        registry=MECHANICS,
+        roleplay=RoleplayOrchestrator(enable_async_maintenance=False),
+    )
+
+    turn = session.turn("Thinking of a coastal night.")
+    task = asyncio.create_task(turn.run())
+    await asyncio.wait_for(table_started.wait(), timeout=2.0)
+    turn.enqueue("Wait, ask me about myself first.")
+    release_table.set()
+    await asyncio.wait_for(task, timeout=3.0)
+
+    assert turn.outcome is TurnOutcome.COMPLETED
+    assert turn.reply == "Got it — staying at the table."
+    assert turn.undelivered_prompts == ()
+    assert any("Wait, ask me about myself first." in seen for seen in table_seen_texts)
+    assert await story.read_script() == ""
+
+
+@pytest.mark.asyncio
+async def test_mid_turn_prompt_queued_during_play_stays_undelivered_for_next_turn(tmp_path: Path) -> None:
+    story = await _roleplay_story(tmp_path, with_script=True)
+    play_seen_texts: list[str] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        instructions = str(info.instructions)
+        if "You route incoming messages in an interactive roleplay session" in instructions:
+            return ModelResponse(parts=[TextPart(content=RouteDecision(lane="play", active_cast=["sealed/camila.md"]).model_dump_json())])
+        returned = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart)]
+        play_seen_texts.extend(
+            str(part.content)
+            for message in messages
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+            if isinstance(part, UserPromptPart)
+        )
+        if not returned:
+            return ModelResponse(parts=[ToolCallPart(tool_name="append_to_script", args={"text": "\n\nCamila glances over."}, tool_call_id="p-1")])
+        return ModelResponse(parts=[TextPart(content="Updated.")])
+
+    session = await WritingSession.open(
+        story=story,
+        agent=create_writer_agent(),
+        model=FunctionModel(respond),
+        registry=MECHANICS,
+        roleplay=RoleplayOrchestrator(enable_async_maintenance=False),
+    )
+
+    turn = session.turn("I lean against the amp.")
+    turn.enqueue("OOC: too fast, slow down.")
+    await turn.run()
+
+    assert turn.outcome is TurnOutcome.COMPLETED
+    assert turn.undelivered_prompts == ("OOC: too fast, slow down.",)
+    assert all("OOC: too fast, slow down." not in text for text in play_seen_texts)
+
+
+@pytest.mark.asyncio
+async def test_enter_scene_handoff_preserves_original_user_prompt_for_undo_and_passes_handoff_in_snapshot(tmp_path: Path) -> None:
+    story = await _roleplay_story(tmp_path, with_script=False)
+    snapshots_seen: list[str] = []
+    model = _roleplay_scripted_model(
+        route=RouteDecision(lane="table"),
+        table_enter_scene=(True, "Synthetic opening direction from table."),
+        observed_play_snapshots=snapshots_seen,
+    )
+    session = await WritingSession.open(
+        story=story,
+        agent=create_writer_agent(),
+        model=model,
+        registry=MECHANICS,
+        roleplay=RoleplayOrchestrator(enable_async_maintenance=False),
+    )
+
+    turn = session.turn("My actual first message.")
+    await turn.run()
+
+    assert turn.outcome is TurnOutcome.COMPLETED
+    assert snapshots_seen and "<scene-handoff>" in snapshots_seen[0]
+    assert "Synthetic opening direction from table." in snapshots_seen[0]
+    assert await session.undo_last_turn() == "My actual first message."
+
+
+@pytest.mark.asyncio
+async def test_roleplay_prompts_and_cast_framing_guard_against_interviews_pov_breaks_and_roll_calls(tmp_path: Path) -> None:
+    table_text = table_instructions().casefold()
+    assert "interview" in table_text or "dating-app" in table_text
+    assert "binaries" in table_text or "a-vs-b" in table_text
+    assert "stay at the table" in table_text
+
+    stage_text = stage_instructions().casefold()
+    assert "1–3" in stage_text or "1-3" in stage_text
+    assert "beat one" in stage_text
+
+    play_text = play_instructions().casefold()
+    assert "vantage point" in play_text
+    assert "never name strangers" in play_text
+    assert "roll-call" in play_text
+
+    story = await _roleplay_story(tmp_path)
+    mechanics = resolve_mechanics(BUNDLED_PRESETS.get("roleplay").mechanics, MECHANICS)
+    [snapshot, _] = await play_turn_prompt(story, "I step inside.", mechanics, active_cast_filenames=["sealed/camila.md"])
+    snap_text = str(snapshot).casefold()
+    assert "roll-call" in snap_text
+    assert "name strangers" in snap_text
+
