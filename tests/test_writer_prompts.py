@@ -14,7 +14,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from storyline.agent import WRITER_INSTRUCTIONS, assemble, create_writer_agent
 from storyline.agent.story_context import TASTE_CHARACTERS, story_snapshot
-from storyline.agent.writer import WRITER_MAX_OUTPUT_TOKENS, WRITER_PROMPT_PATH, WRITER_REASONING_EFFORT, WRITER_SKILLS_PATH
+from storyline.agent.writer import ROLEPLAY_PROMPTS_PATH, WRITER_MAX_OUTPUT_TOKENS, WRITER_PROMPT_PATH, WRITER_REASONING_EFFORT, WRITER_SKILLS_PATH
 from storyline.presets import BUNDLED_PRESETS, DEFAULT_PRESET_ID, PRESETS_PATH
 from storyline.registry import MECHANICS
 from storyline.workspace import AgendaItem, LoreFile
@@ -33,6 +33,7 @@ GUIDANCE_FILES = [
     *sorted(PRESETS_PATH.glob("*/skills/*/SKILL.md")),
     *sorted(MECHANICS_PATH.glob("*.md")),
     *sorted(MECHANICS_PATH.glob("*/skills/*/SKILL.md")),
+    *sorted(ROLEPLAY_PROMPTS_PATH.glob("*.md")),
 ]
 
 

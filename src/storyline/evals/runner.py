@@ -178,20 +178,22 @@ class ScenarioRunner:
 
 
 async def _play_turn(session: WritingSession, story: Story, prompt: str, reaction: ReactionKind | None) -> TurnRecord:
-    """Run one turn against the session, optionally recording a user reaction afterward."""
+    """Run one turn against the session, wait for background maintenance, and optionally record a user reaction."""
     script_before, lore_before = await _story_files(story)
     writing = session.turn(prompt)
     await writing.run()
     if writing.error is not None:
         raise writing.error
+    await session.wait_for_maintenance()
     script_after, lore_after = await _story_files(story)
     if reaction is not None:
         await story.record_reaction(reaction=Reaction(reaction=reaction, at_paragraph=len(paragraphs(script_after)), at=datetime.now(UTC)))
     usage = writing.usage
+    side_calls = tuple(ToolCallRecord(name=call.name, arguments=call.arguments, result=call.result) for call in writing.side_tool_calls)
     return TurnRecord(
         prompt=prompt,
         reply=writing.reply,
-        tool_calls=_tool_calls(writing.new_messages),
+        tool_calls=(*side_calls, *_tool_calls(writing.new_messages)),
         script_before=script_before,
         script_after=script_after,
         lore_before=lore_before,

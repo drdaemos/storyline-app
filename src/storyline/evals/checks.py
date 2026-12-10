@@ -24,6 +24,7 @@ from difflib import SequenceMatcher
 from functools import cache
 from pathlib import Path
 
+from storyline.agent.roleplay.context import NON_CAST_SEALED_FILENAMES
 from storyline.agent.story_context import PLAN_FILENAME
 from storyline.evals.runner import ScenarioRun, TurnRecord
 from storyline.evals.scenarios import ScenarioTurn
@@ -43,6 +44,8 @@ RESENT_CHARACTER_LIMIT = 300
 REPEAT_NGRAM = 5
 SEALED_LEAK_WORDS = 6
 SEALED_PREFIX = "sealed/"
+CAST_SHEET_MAX_WORDS = 260
+LORE_MUTATION_TOOLS = frozenset({"write_lore", "edit_lore", "append_lore"})
 EDIT_TOOLS = ("edit_script", "edit_lore")
 REVIEW_TOOL = "request_review"
 READING_TOOL = "request_reading"
@@ -248,6 +251,35 @@ def prose_turns_without_review(run: ScenarioRun) -> Finding:
 def tool_call_count(run: ScenarioRun, tool_name: str) -> Finding:
     """How many times the agent called a tool across the run, with the turns it did so in."""
     per_turn = {number: sum(call.name == tool_name for call in turn.tool_calls) for number, turn in enumerate(run.turns, start=1)}
+    total = sum(per_turn.values())
+    where = ", ".join(f"turn {number} ×{count}" for number, count in per_turn.items() if count)
+    return Finding(float(total), where or "none")
+
+
+def cast_sheet_word_budget(run: ScenarioRun, *, max_words: int = CAST_SHEET_MAX_WORDS) -> Check:
+    """Every sealed NPC cast sheet stays at novelist altitude (under ``max_words`` words)."""
+    sheets = {
+        name: content
+        for name, content in sorted(run.lore.items())
+        if name.startswith(SEALED_PREFIX) and name not in NON_CAST_SEALED_FILENAMES
+    }
+    if not sheets:
+        return Check(True, "no cast sheets")
+    oversized = [
+        f"{name} ({count} words)"
+        for name, content in sheets.items()
+        if (count := len(lore_body(content).split())) > max_words
+    ]
+    return Check(not oversized, "; ".join(oversized) or f"all {len(sheets)} cast sheets within {max_words} words")
+
+
+def play_lore_churn(run: ScenarioRun) -> Finding:
+    """Lore write/edit tool calls executed inline during turns that appended prose to script.md."""
+    per_turn = {
+        number: sum(call.name in LORE_MUTATION_TOOLS for call in turn.tool_calls)
+        for number, turn in enumerate(run.turns, start=1)
+        if turn.script_after != turn.script_before
+    }
     total = sum(per_turn.values())
     where = ", ".join(f"turn {number} ×{count}" for number, count in per_turn.items() if count)
     return Finding(float(total), where or "none")

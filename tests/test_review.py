@@ -190,7 +190,7 @@ async def test_a_reviewer_that_fails_fails_the_tool_and_not_the_turn(tmp_path) -
 async def test_the_review_costs_count_in_the_turn(tmp_path) -> None:
     story = await story_with(tmp_path)
     reviewer = Reviewer()
-    session = await WritingSession.open(story=story, agent=create_writer_agent(), model=_writer(reviewer), registry=MECHANICS)
+    session = await WritingSession.open(story=story, agent=create_writer_agent(), model=_writer(reviewer), registry=MECHANICS, roleplay=None)
     turn = session.turn("Go.")
 
     await turn.run()
@@ -260,7 +260,7 @@ async def test_missing_openrouter_key_for_review_model_fails_the_tool_not_the_tu
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     story = await story_with(tmp_path)
     model = _writer(Reviewer())
-    session = await WritingSession.open(story=story, agent=create_writer_agent(model=model), model=model, registry=MECHANICS)
+    session = await WritingSession.open(story=story, agent=create_writer_agent(model=model), model=model, registry=MECHANICS, roleplay=None)
     turn = session.turn("I walk up to the guard.")
     await turn.run()
 
@@ -287,7 +287,7 @@ async def test_the_reviewer_sees_steering_added_mid_turn(tmp_path) -> None:
             return ModelResponse(parts=[ToolCallPart(tool_name="request_review", args={"plan": PLAN}, tool_call_id="c2")])
         return ModelResponse(parts=[TextPart(content="Done.")])
 
-    session = await WritingSession.open(story=story, agent=create_writer_agent(), model=FunctionModel(writer), registry=MECHANICS)
+    session = await WritingSession.open(story=story, agent=create_writer_agent(), model=FunctionModel(writer), registry=MECHANICS, roleplay=None)
     turn = session.turn("Start the meeting.")
     turn.enqueue("Keep Vera suspicious.")
     await turn.run()

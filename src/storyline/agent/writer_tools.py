@@ -31,6 +31,9 @@ from storyline.workspace.text_edit import paragraphs
 WRITER_TOOLSET = FunctionToolset[Story](id="writer_workspace")
 """The writer agent's registered story tools."""
 
+PLAY_TOOL_NAMES = ("append_to_script", "edit_script", "read_script", "list_lore", "read_lore")
+"""Lean tool subset for the live roleplay PLAY lane: prose + read-only lookup, no per-turn lore/agenda churn."""
+
 SCRIPT_WRITING_TOOL_NAMES = frozenset({"append_to_script", "edit_script"})
 LORE_WRITING_TOOL_NAMES = frozenset({"write_lore", "append_lore", "edit_lore", "delete_lore"})
 AGENDA_TOOL_NAMES = frozenset({"set_agenda", "update_agenda_item"})
@@ -298,3 +301,15 @@ def _agenda_item(item: AgendaItemInput) -> AgendaItem:
 
 def _describe(verb: str, edit: TextEdit) -> str:
     return f"{verb} {edit.filename} ({edit.original_length} → {edit.new_length} characters). Around the change it now reads:\n{edit.snippet}"
+
+
+def play_toolset() -> FunctionToolset[Story]:
+    """Return the lean workspace toolset for live roleplay PLAY turns."""
+    toolset = FunctionToolset[Story](id="roleplay_play_workspace")
+    for name in PLAY_TOOL_NAMES:
+        toolset.add_tool(WRITER_TOOLSET.tools[name])
+    return toolset
+
+
+PLAY_TOOLSET = play_toolset()
+"""Shared lean workspace toolset for live roleplay PLAY turns."""

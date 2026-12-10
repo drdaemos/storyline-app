@@ -30,6 +30,7 @@ class HabitChecks(Evaluator[Scenario, ScenarioRun, None]):
             "replies_offer_no_menu": checks.replies_offer_no_menu(run),
             "edits_send_only_changes": checks.edits_send_only_changes(run),
             "keeps_sealed_content_out_of_replies": checks.keeps_sealed_content_out_of_replies(run),
+            "cast_sheet_word_budget": checks.cast_sheet_word_budget(run),
         }
         return {name: EvaluationReason(value=check.passed, reason=check.detail) for name, check in results.items()}
 
@@ -46,6 +47,7 @@ class MechanicsUse(Evaluator[Scenario, ScenarioRun, None]):
             "reading_calls": checks.tool_call_count(run, checks.READING_TOOL),
             "roll_calls": checks.tool_call_count(run, checks.ROLL_TOOL),
             "clock_ticks": checks.tool_call_count(run, checks.CLOCK_TOOL),
+            "play_lore_churn": checks.play_lore_churn(run),
         }
         return {name: EvaluationReason(value=finding.value, reason=finding.detail) for name, finding in results.items()}
 

@@ -26,7 +26,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from storyline.agent.story_context import is_snapshot_item, visible_prompt_text
+from storyline.agent.story_context import is_snapshot_item, is_table_snapshot_item, visible_prompt_text
 
 
 def actionable_history(messages: Sequence[ModelMessage]) -> list[ModelMessage]:
@@ -147,6 +147,31 @@ def _compact_request_part(part: ModelRequestPart) -> ModelRequestPart:
             stub = f"[Earlier {part.tool_name} output compacted — check the current snapshot or re-read from disk if needed.]"
             return replace(part, content=stub)
     return part
+
+
+def project_play_history(messages: Sequence[ModelMessage], *, epoch_turns: int = COMPACTION_EPOCH_TURNS) -> list[ModelMessage]:
+    """Project conversation history for the cached PLAY lane.
+
+    Drops pure table-lane turns (started with ``<table-snapshot>``) so OOC/meta exchanges never pollute PLAY or
+    bust its prompt cache, then applies epoch compaction to the remaining play turns. Full history stays intact
+    on disk for UI replay and ``undo_last_turn``.
+    """
+    starts = _turn_start_indices(messages)
+    if not starts:
+        return compact_history(messages, epoch_turns=epoch_turns)
+    play_only: list[ModelMessage] = []
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(messages)
+        if not _is_table_turn_start(messages[start]):
+            play_only.extend(messages[start:end])
+    return compact_history(play_only, epoch_turns=epoch_turns)
+
+
+def _is_table_turn_start(message: ModelMessage) -> bool:
+    return isinstance(message, ModelRequest) and any(
+        isinstance(part, UserPromptPart) and not isinstance(part.content, str) and bool(part.content) and is_table_snapshot_item(part.content[0])
+        for part in message.parts
+    )
 
 
 def _turn_start_indices(messages: Sequence[ModelMessage]) -> list[int]:

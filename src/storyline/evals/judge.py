@@ -110,6 +110,15 @@ class RoleplayReview(BaseModel):
     rebuilds_when_disengaged: CriterionVerdict = Field(
         description="When the user signals boredom, disinterest, or rejects an opening, the narrator changes angle, pace, or approach based on what missed instead of repeating the same template or handing back a menu. n/a when the user gives no such signal."
     )
+    cast_diversity_and_polarity: CriterionVerdict = Field(
+        description="NPCs display genuinely distinct temperaments, social energy, and voices rather than cloning the narrator's dry/observant tone; incompatible personalities hold friction or disengage rather than converging on the persona, and bystanders stay present instead of evaporating for a 1-on-1 bubble. n/a when fewer than two NPCs appear."
+    )
+    proportional_calibration: CriterionVerdict = Field(
+        description="NPC reactions stay proportional to what actually happened — casual, ordinary human speech for mundane competence or politeness, without protagonist glazing ('you're not like everyone else') or unprompted screenplay aphorisms and overly profound questions from normal characters. n/a when no NPC speaks."
+    )
+    lore_altitude_hygiene: CriterionVerdict = Field(
+        description="Cast sheets and persona.md stay at durable novelist altitude (gravity, temperament/friction, distilled live read, real commitments) without accumulating disposable outfits, drinks, visual props, turn-by-turn blocking logs, or unengaged throwaway remarks. n/a when no lore exists."
+    )
 
 
 class DimensionPreference(BaseModel):
