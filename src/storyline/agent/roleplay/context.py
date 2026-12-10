@@ -165,14 +165,17 @@ async def play_turn_prompt(
     active_cast_filenames: Sequence[str] = (),
     settled_inflection: SettledInflection | None = None,
     pulse_text: str | None = None,
+    scene_handoff: str | None = None,
     match_from_script: bool = True,
 ) -> list[UserContent]:
     """Build the Taste-Blind, Director-Blind, Cast-Rich snapshot for the cached PLAY lane."""
     script = await story.read_script()
     lore = await story.list_lore()
+    handoff = scene_handoff.strip() if scene_handoff else ""
+    match_text = f"{prompt}\n{handoff}" if handoff and handoff != prompt.strip() else prompt
     active_cast = match_active_cast(
         lore,
-        prompt_text=prompt,
+        prompt_text=match_text,
         script=script if match_from_script else "",
         explicit_filenames=active_cast_filenames,
     )
@@ -192,7 +195,10 @@ async def play_turn_prompt(
 
     lines = [SNAPSHOT_OPEN, *_script_section(script)]
     if cast_bodies:
-        lines.append("Active cast sheets (full — play each character strictly from their own gravity, grain, and live read):")
+        lines.append(
+            "Active cast sheets (people available in this setting — bring them onto the page only when they naturally cross "
+            "the persona's path; never force a roll-call or name strangers before they are introduced; play each from their own gravity, grain, and live read):"
+        )
         for filename, body in cast_bodies:
             lines.append(f"### {filename}\n{body}")
     else:
@@ -213,6 +219,13 @@ async def play_turn_prompt(
         lines.append(render_settled_inflection(settled_inflection))
     if pulse_text and pulse_text.strip():
         lines.append(f"<director-pulse>\n{pulse_text.strip()}\n</director-pulse>")
+    if handoff and handoff != prompt.strip():
+        lines.append(
+            "<scene-handoff>\n"
+            "Table setup is complete (do not reply to OOC notes in chat). Play this scene move:\n"
+            f"{handoff}\n"
+            "</scene-handoff>"
+        )
     lines.append(SNAPSHOT_CLOSE)
     return ["\n".join(lines), prompt]
 

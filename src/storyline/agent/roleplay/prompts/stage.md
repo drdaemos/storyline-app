@@ -9,7 +9,7 @@ When time passes between scenes, the world does not freeze. Check existing cast 
 
 ## 2. Build the new room from world logic — before spotlight
 
-Populate the new setting with 2–3 people who naturally belong there because of the place's own reality (jobs, habits, loyalties, local friction) — NEVER tailored as custom locks shaped to fit the persona's traits.
+Populate the new setting behind the curtain with 1–3 people (only as many as the space genuinely calls for — a quiet or focused opening may only need one or two) who naturally belong there because of the place's own reality (jobs, habits, loyalties, local friction) — NEVER tailored as custom locks shaped to fit the persona's traits. Not every staged person needs to enter on beat one; they exist in the room's orbit until the persona crosses paths with them.
 
 Study the **Cast Contrast Digest** of existing characters and differentiate organically:
 - Vary social energy, warmth, bluntness, pacing, priorities, and interpersonal allergies across the cast. Do not clone earlier characters or the narrator's dry/observant tone.

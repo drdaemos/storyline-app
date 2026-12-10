@@ -226,6 +226,7 @@ class RoleplayOrchestrator:
         story: Story,
         *,
         prompt: str,
+        user_prompt: str | None = None,
         route: RouteDecision,
         mechanics: Sequence[Mechanic],
         primary_model: Model | str,
@@ -294,13 +295,16 @@ class RoleplayOrchestrator:
                 )
 
         pulse_text = await _read_pulse(story)
+        visible_prompt = user_prompt if user_prompt is not None else prompt
+        handoff_text = prompt if user_prompt is not None and prompt.strip() != user_prompt.strip() else None
         play_prompt = await play_turn_prompt(
             story,
-            prompt,
+            visible_prompt,
             mechanics,
             active_cast_filenames=active_cast,
             settled_inflection=settled_inflection,
             pulse_text=pulse_text,
+            scene_handoff=handoff_text,
             match_from_script=match_from_script,
         )
         return PlayPreparation(
