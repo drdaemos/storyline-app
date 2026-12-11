@@ -131,6 +131,14 @@ class StoryService:
             except ModelNameError as error:
                 raise InvalidRequestError(str(error)) from error
 
+    async def set_review_model(self, user_id: str, story: str, model_name: str | None) -> None:
+        name = (model_name or "").strip() or None
+        async with self._rooms.use(user_id, story) as room:
+            try:
+                await room.set_review_model(name)
+            except ModelNameError as error:
+                raise InvalidRequestError(str(error)) from error
+
     async def undo_last_turn(self, user_id: str, story: str) -> bool:
         async with self._rooms.use(user_id, story) as room:
             return await room.undo_last_turn()

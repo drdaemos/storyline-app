@@ -174,6 +174,10 @@ export async function setModel(story: string, modelName: string): Promise<void> 
   await request('PUT', storyPath(story, '/model'), { model_name: modelName })
 }
 
+export async function setReviewModel(story: string, modelName: string | null): Promise<void> {
+  await request('PUT', storyPath(story, '/review-model'), { model_name: modelName })
+}
+
 export function undoLastTurn(story: string): Promise<{ undone: boolean }> {
   return request('POST', storyPath(story, '/undo'))
 }
@@ -209,6 +213,7 @@ export const OPERATION_CLIENT: Record<Operation, (...args: never[]) => unknown> 
   send_prompt: sendPrompt,
   interrupt,
   set_model: setModel,
+  set_review_model: setReviewModel,
   undo_last_turn: undoLastTurn,
   clear_conversation: clearConversation,
   read_script: readScript,

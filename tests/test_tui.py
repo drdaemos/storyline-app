@@ -49,6 +49,24 @@ async def test_model_command_refuses_a_name_no_turn_could_run_on(tmp_path) -> No
 
 
 @pytest.mark.asyncio
+async def test_review_model_command_sets_and_resets_story_reviewer_model(tmp_path) -> None:
+    app = _build_app(tmp_path)
+
+    async with app.run_test() as pilot:
+        await _submit(pilot, app, "/review-model openrouter:critic/model")
+        assert app._state.review_model_name == "openrouter:critic/model"
+        assert "Reviewer model set to: openrouter:critic/model" in _bodies(app, MessageKind.SYSTEM)
+
+        await _submit(pilot, app, "/review-model not-a-valid-model")
+        assert any("not-a-valid-model" in body for body in _bodies(app, MessageKind.ERROR))
+        assert app._state.review_model_name == "openrouter:critic/model"
+
+        await _submit(pilot, app, "/review-model default")
+        assert app._state.review_model_name is None
+        assert any("Reviewer model reset to story default" in body for body in _bodies(app, MessageKind.SYSTEM))
+
+
+@pytest.mark.asyncio
 async def test_models_command_lists_and_filters_models_from_configured_provider(tmp_path) -> None:
     catalog = ModelCatalog(
         default_model_name="openrouter:meta/muse-spark-1.3",
@@ -180,7 +198,7 @@ async def test_slash_opens_the_command_list_and_tab_completes(tmp_path) -> None:
         prompt = app.query_one(PromptBlock)
         prompt.value = "/"
         await pilot.pause()
-        assert prompt.command_count == 14
+        assert prompt.command_count == 15
 
         prompt.value = "/cl"
         await pilot.pause()

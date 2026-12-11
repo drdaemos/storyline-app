@@ -964,7 +964,7 @@ async def test_prose_judge_enforces_firewall_and_uses_review_model_env(tmp_path:
     assert "I glance up from my phone." in prompt_text
     assert "Candidate draft to inspect BEFORE committing" in prompt_text
 
-    # Verify STORYLINE_REVIEW_MODEL is honored via model_resolver.
+    # Verify STORYLINE_REVIEW_MODEL is honored via model_resolver when story has no per-story review model.
     resolved_names: list[str] = []
     monkeypatch.setenv("STORYLINE_REVIEW_MODEL", "openai:gpt-4o-mini")
 
@@ -982,6 +982,38 @@ async def test_prose_judge_enforces_firewall_and_uses_review_model_env(tmp_path:
     )
     assert verdict is not None and verdict.verdict == "pass"
     assert resolved_names == ["openai:gpt-4o-mini"]
+
+    # Per-story review_model takes precedence over STORYLINE_REVIEW_MODEL; clearing it falls back cleanly.
+    await story.write_review_model_name(model_name="openrouter:anthropic/claude-sonnet-4.5")
+    verdict2 = await judge.judge(
+        story,
+        draft="Camila zips her gig bag.",
+        user_prompt="I head for the door.",
+        active_cast_filenames=["sealed/camila.md"],
+        model=FunctionModel(lambda _m, _i: (_ for _ in ()).throw(AssertionError("Should have used per-story review model"))),
+    )
+    assert verdict2 is not None and verdict2.verdict == "pass"
+    assert resolved_names[-1] == "openrouter:anthropic/claude-sonnet-4.5"
+
+    # Clearing both per-story and env defaults cleanly back to the main story model.
+    await story.write_review_model_name(model_name=None)
+    monkeypatch.delenv("STORYLINE_REVIEW_MODEL", raising=False)
+    main_calls = 0
+
+    def main_model(_m: list[ModelMessage], _i: AgentInfo) -> ModelResponse:
+        nonlocal main_calls
+        main_calls += 1
+        return ModelResponse(parts=[TextPart(content=ProseVerdict(verdict="pass").model_dump_json())])
+
+    verdict3 = await judge.judge(
+        story,
+        draft="Camila locks the bay door.",
+        user_prompt="Night.",
+        active_cast_filenames=["sealed/camila.md"],
+        model=FunctionModel(main_model),
+    )
+    assert verdict3 is not None and verdict3.verdict == "pass"
+    assert main_calls == 1
 
 
 @pytest.mark.asyncio

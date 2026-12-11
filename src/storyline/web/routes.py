@@ -18,6 +18,7 @@ from storyline.web.schemas import (
     PresetList,
     PromptRequest,
     ReactionRequest,
+    ReviewModelChoice,
     ScriptText,
     StoryCreated,
     StoryList,
@@ -74,6 +75,11 @@ def create_api_router(*, authenticator: Authenticator, service: StoryService, ke
     @route(Operation.SET_MODEL, status_code=204, response_class=Response)
     async def set_model(story: str, body: ModelChoice, user_id: user) -> Response:
         await service.set_model(user_id, story, body.model_name)
+        return Response(status_code=204)
+
+    @route(Operation.SET_REVIEW_MODEL, status_code=204, response_class=Response)
+    async def set_review_model(story: str, body: ReviewModelChoice, user_id: user) -> Response:
+        await service.set_review_model(user_id, story, body.model_name)
         return Response(status_code=204)
 
     @route(Operation.UNDO_LAST_TURN, response_model=UndoResult)

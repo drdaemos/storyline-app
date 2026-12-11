@@ -234,6 +234,12 @@ class Story(Protocol):
     async def write_model_name(self, *, model_name: str) -> None:
         """Remember the model this story is being worked on with."""
 
+    async def read_review_model_name(self) -> str | None:
+        """Return the separate reviewer model remembered for this story, or None when it defaults to the story model."""
+
+    async def write_review_model_name(self, *, model_name: str | None) -> None:
+        """Remember a separate reviewer model for this story, or clear it with None so it defaults to the story model."""
+
     async def read_setup(self) -> StorySetup:
         """Return the story's setup record; a story without one is a default co-written story. Raise ``StorySetupError`` when it is unreadable."""
 

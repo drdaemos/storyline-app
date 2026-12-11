@@ -601,6 +601,7 @@ class WritingSession:
         history: SavedHistory,
         model_name: str,
         model_from_story: bool,
+        review_model_name: str | None = None,
         archived_history: ArchivedHistory | None,
         model: Model | str | None,
         roleplay: RoleplayOrchestrator | None = None,
@@ -613,6 +614,7 @@ class WritingSession:
         self._registry = registry
         self._history = history
         self._model_name = model_name
+        self._review_model_name = review_model_name
         self._model_override = model
         self._roleplay = roleplay
         self._on_background_change: BackgroundChangeCallback | None = None
@@ -651,6 +653,7 @@ class WritingSession:
         if history.messages != saved:
             await history.save(history.messages)
         remembered = await story.read_model_name()
+        remembered_review = await story.read_review_model_name()
         resolved_roleplay = RoleplayOrchestrator() if roleplay is _DEFAULT_ROLEPLAY else roleplay
         assert resolved_roleplay is None or isinstance(resolved_roleplay, RoleplayOrchestrator)
         return cls(
@@ -663,6 +666,7 @@ class WritingSession:
             history=history,
             model_name=remembered or default_model_name,
             model_from_story=remembered is not None,
+            review_model_name=remembered_review,
             archived_history=archived,
             model=model,
             roleplay=resolved_roleplay,
@@ -687,6 +691,11 @@ class WritingSession:
         return self._model_name
 
     @property
+    def review_model_name(self) -> str | None:
+        """The separate reviewer model remembered for this story, or None when it defaults to the main story model."""
+        return self._review_model_name
+
+    @property
     def message_history(self) -> list[ModelMessage]:
         """A copy of the saved conversation."""
         return self._history.messages
@@ -697,6 +706,14 @@ class WritingSession:
         await self._story.write_model_name(model_name=model_name)
         self._model_name = model_name
         self.model_from_story = True
+
+    async def set_review_model(self, model_name: str | None) -> None:
+        """Use a separate reviewer model from the next turn on, or pass None/empty to default to the main story model."""
+        cleaned = (model_name or "").strip() or None
+        if cleaned is not None:
+            validate_model_name(cleaned)
+        await self._story.write_review_model_name(model_name=cleaned)
+        self._review_model_name = cleaned
 
     async def clear(self) -> None:
         """Start a new conversation; the story's script and lore are unchanged."""

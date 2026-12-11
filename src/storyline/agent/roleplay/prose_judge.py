@@ -77,7 +77,8 @@ class ProseJudgeAgent:
         usage: RunUsage | None = None,
     ) -> ProseVerdict | None:
         """Inspect ``draft`` before commit; returns ``None`` (fail-open) on any error or timeout."""
-        judge_model = self._resolve_model(model)
+        preferred = await story.read_review_model_name()
+        judge_model = self._resolve_model(model, preferred=preferred)
         agent = Agent(
             judge_model,
             name="storyline_roleplay_prose_judge",
@@ -111,11 +112,11 @@ class ProseJudgeAgent:
                 usage.incr(sub_usage)
         return result.output
 
-    def _resolve_model(self, fallback: Model | str) -> Model | str:
+    def _resolve_model(self, fallback: Model | str, *, preferred: str | None = None) -> Model | str:
         try:
-            return resolve_review_model(fallback, resolver=self._model_resolver, env_var=REVIEW_MODEL_ENV_VAR)
+            return resolve_review_model(fallback, preferred=preferred, resolver=self._model_resolver, env_var=REVIEW_MODEL_ENV_VAR)
         except ModelNameError as error:
-            logger.warning("Invalid %s (%s); falling back to primary model for prose judge", REVIEW_MODEL_ENV_VAR, error)
+            logger.warning("Invalid review model (%s); falling back to primary model for prose judge", error)
             return fallback
 
 

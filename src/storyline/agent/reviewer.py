@@ -85,12 +85,18 @@ def latest_user_message(ctx: RunContext[Story]) -> str | None:
     return "\n\n".join(texts) if texts else None
 
 
-def review_model(ctx: RunContext[Story], resolver: Callable[[str], Model | str] | None = None) -> Model | str:
-    """The model that reviews: the one ``STORYLINE_REVIEW_MODEL`` names, otherwise the narrator's own."""
+def review_model(
+    ctx: RunContext[Story],
+    resolver: Callable[[str], Model | str] | None = None,
+    *,
+    preferred: str | None = None,
+) -> Model | str:
+    """The model that reviews: the story's review model, else ``STORYLINE_REVIEW_MODEL``, else the narrator's own."""
     try:
-        return resolve_review_model(ctx.model, resolver=resolver, env_var=REVIEW_MODEL_ENV_VAR)
+        return resolve_review_model(ctx.model, preferred=preferred, resolver=resolver, env_var=REVIEW_MODEL_ENV_VAR)
     except ModelNameError as error:
-        raise ReviewFailedError(f"{REVIEW_MODEL_ENV_VAR} is not a usable model, so the review could not run: {error}") from error
+        source = "the story's review model" if (preferred or "").strip() else REVIEW_MODEL_ENV_VAR
+        raise ReviewFailedError(f"{source} is not a usable model, so the review could not run: {error}") from error
 
 
 async def _cited_cast_sheets(story: Story, plan: BeatPlan) -> list[tuple[str, str]]:
@@ -148,7 +154,8 @@ class StoryReviewer:
     async def __call__(self, ctx: RunContext[Story], plan: BeatPlan) -> Verdict:
         """Run the reviewer on a plan and return its verdict; its cost is counted in the narrator's turn."""
         try:
-            model = review_model(ctx, self.model_resolver)
+            preferred = await ctx.deps.read_review_model_name()
+            model = review_model(ctx, self.model_resolver, preferred=preferred)
             setup = await ctx.deps.read_setup()
             checklist = self.presets.get(setup.preset).review_checklist if setup.preset in self.presets else None
             mechanics = resolve_mechanics(setup.mechanics, self.registry)
