@@ -21,6 +21,7 @@ from storyline.room import (
     ReplyDelta,
     ReplyFinished,
     ReplyStarted,
+    ReviewModelChanged,
     RoomSnapshot,
     StoryFilesChanged,
     ToolCallEntry,
@@ -54,6 +55,7 @@ SAMPLE_EVENTS = (
     ),
     DraftRestored(text="Undone prompt."),
     ModelChanged(model_name="openrouter:other/model"),
+    ReviewModelChanged(model_name="openrouter:critic/model"),
     Notice(level="error", text="The agenda is broken."),
 )
 

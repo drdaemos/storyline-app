@@ -1,36 +1,44 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { filterModels, formatContextLength } from '@/room/useModels'
 import type { ModelCatalogState } from '@/room/useModels'
-import { useDismiss } from './useDismiss'
 
 const MAX_VISIBLE_OPTIONS = 80
 
-const props = defineProps<{
-  modelName: string
-  catalog: ModelCatalogState
-}>()
+export interface DefaultModelOption {
+  label: string
+  detail: string
+}
+
+const props = withDefaults(
+  defineProps<{
+    modelName: string | null
+    catalog: ModelCatalogState
+    label?: string
+    defaultOption?: DefaultModelOption | null
+  }>(),
+  {
+    label: 'Model',
+    defaultOption: null,
+  }
+)
 
 const emit = defineEmits<{
-  select: [name: string]
-  open: []
+  select: [name: string | null]
   retry: []
 }>()
 
-const open = ref(false)
-const root = ref<HTMLElement | null>(null)
-const triggerButton = ref<HTMLButtonElement | null>(null)
 const searchField = ref<HTMLInputElement | null>(null)
 const listElement = ref<HTMLElement | null>(null)
 const query = ref('')
 const highlightedIndex = ref(0)
 
-useDismiss(open, root, triggerButton)
-
 const trimmedQuery = computed(() => query.value.trim())
-const filteredModels = computed(() => filterModels(props.catalog.models, query.value, props.modelName))
+const activeId = computed(() => props.modelName ?? undefined)
+const filteredModels = computed(() => filterModels(props.catalog.models, query.value, activeId.value))
 const visibleModels = computed(() => filteredModels.value.slice(0, MAX_VISIBLE_OPTIONS))
 const hiddenCount = computed(() => Math.max(0, filteredModels.value.length - visibleModels.value.length))
+const showDefaultOption = computed(() => props.defaultOption !== null && trimmedQuery.value.length === 0)
 const hasExactMatch = computed(() => {
   const target = trimmedQuery.value.toLowerCase()
   return target.length > 0 && props.catalog.models.some((model) => model.id.toLowerCase() === target)
@@ -41,27 +49,37 @@ const canUseCustom = computed(
     !hasExactMatch.value &&
     (visibleModels.value.length === 0 || trimmedQuery.value.includes(':'))
 )
+const totalInteractiveOptions = computed(() => (showDefaultOption.value ? 1 : 0) + visibleModels.value.length)
 const activeOptionId = computed(() =>
-  visibleModels.value.length > 0 ? optionId(highlightedIndex.value) : undefined
+  totalInteractiveOptions.value > 0 ? optionId(highlightedIndex.value) : undefined
 )
 
 function optionId(index: number): string {
   return `model-option-${index}`
 }
 
-watch(open, async (isOpen) => {
-  if (!isOpen) return
-  query.value = ''
-  highlightedIndex.value = 0
-  emit('open')
+async function focusSearch(): Promise<void> {
   await nextTick()
   searchField.value?.focus()
+}
+
+defineExpose({ focusSearch })
+
+onMounted(() => {
+  void focusSearch()
 })
 
-watch(visibleModels, (options) => {
-  if (options.length === 0) {
+watch(
+  () => props.label,
+  () => {
+    query.value = ''
     highlightedIndex.value = 0
-  } else if (highlightedIndex.value >= options.length) {
+    void focusSearch()
+  }
+)
+
+watch(totalInteractiveOptions, (count) => {
+  if (count === 0 || highlightedIndex.value >= count) {
     highlightedIndex.value = 0
   }
 })
@@ -70,15 +88,10 @@ watch(query, () => {
   highlightedIndex.value = 0
 })
 
-function close(): void {
-  open.value = false
-  triggerButton.value?.focus()
-}
-
-function choose(name: string): void {
-  const chosen = name.trim()
-  close()
-  if (chosen && chosen !== props.modelName) emit('select', chosen)
+function choose(name: string | null): void {
+  const chosen = name === null ? null : name.trim() || null
+  if (chosen === props.modelName) return
+  emit('select', chosen)
 }
 
 function scrollHighlightedIntoView(): void {
@@ -87,7 +100,7 @@ function scrollHighlightedIntoView(): void {
 }
 
 async function moveHighlight(delta: number): Promise<void> {
-  const count = visibleModels.value.length
+  const count = totalInteractiveOptions.value
   if (count === 0) return
   highlightedIndex.value = (highlightedIndex.value + delta + count) % count
   await nextTick()
@@ -105,7 +118,12 @@ function onSearchKeydown(event: KeyboardEvent): void {
 }
 
 function submit(): void {
-  const highlighted = visibleModels.value[highlightedIndex.value]
+  if (showDefaultOption.value && highlightedIndex.value === 0) {
+    choose(null)
+    return
+  }
+  const modelIndex = showDefaultOption.value ? highlightedIndex.value - 1 : highlightedIndex.value
+  const highlighted = visibleModels.value[modelIndex]
   if (highlighted) {
     choose(highlighted.id)
     return
@@ -117,148 +135,125 @@ function submit(): void {
 </script>
 
 <template>
-  <div ref="root" class="picker">
-    <button
-      ref="triggerButton"
-      type="button"
-      class="picker__trigger"
-      :aria-expanded="open"
-      :aria-controls="open ? 'model-popover' : undefined"
-      :title="`Model: ${modelName}. Change it.`"
-      @click="open = !open"
-    >
-      <span class="sr-only">Model: </span>{{ modelName || 'model' }}
-    </button>
+  <form id="model-picker-form" class="picker" @submit.prevent="submit">
+    <div class="picker__head">
+      <label class="picker__label" for="model-search">{{ label }}</label>
+      <span v-if="catalog.provider" class="picker__provider">{{ catalog.provider }}</span>
+    </div>
 
-    <form v-if="open" id="model-popover" class="picker__popover on-paper" @submit.prevent="submit">
-      <div class="picker__head">
-        <label class="picker__label" for="model-search">Model</label>
-        <span v-if="catalog.provider" class="picker__provider">{{ catalog.provider }}</span>
+    <input
+      id="model-search"
+      ref="searchField"
+      v-model="query"
+      class="picker__input"
+      type="text"
+      role="combobox"
+      aria-autocomplete="list"
+      aria-expanded="true"
+      :aria-controls="totalInteractiveOptions > 0 ? 'model-options' : undefined"
+      :aria-activedescendant="activeOptionId"
+      placeholder="Search models or type provider:model…"
+      autocomplete="off"
+      spellcheck="false"
+      @keydown="onSearchKeydown"
+    />
+
+    <div class="picker__body">
+      <p v-if="catalog.status === 'loading' && catalog.models.length === 0 && !showDefaultOption" class="picker__status" role="status">
+        Loading models…
+      </p>
+
+      <div v-else-if="catalog.status === 'error' && catalog.models.length === 0 && !showDefaultOption" class="picker__error" role="alert">
+        <p class="picker__error-text">{{ catalog.error }}</p>
+        <button type="button" class="picker__button picker__button--small" @click="emit('retry')">Retry</button>
       </div>
 
-      <input
-        id="model-search"
-        ref="searchField"
-        v-model="query"
-        class="picker__input"
-        type="text"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded="true"
-        :aria-controls="visibleModels.length > 0 ? 'model-options' : undefined"
-        :aria-activedescendant="activeOptionId"
-        placeholder="Search models or type provider:model…"
-        autocomplete="off"
-        spellcheck="false"
-        @keydown="onSearchKeydown"
-      />
+      <template v-else-if="totalInteractiveOptions > 0">
+        <ul id="model-options" ref="listElement" class="picker__list" role="listbox" :aria-label="`Available ${label.toLowerCase()}s`">
+          <li v-if="showDefaultOption && defaultOption" role="presentation">
+            <button
+              :id="optionId(0)"
+              type="button"
+              role="option"
+              data-option="default"
+              class="picker__option"
+              :class="{
+                'picker__option--active': highlightedIndex === 0,
+                'picker__option--current': modelName === null,
+              }"
+              :aria-selected="modelName === null"
+              @mouseenter="highlightedIndex = 0"
+              @click="choose(null)"
+            >
+              <span class="picker__option-top">
+                <span class="picker__option-label">{{ defaultOption.label }}</span>
+                <span v-if="modelName === null" class="picker__option-current">current</span>
+              </span>
+              <span class="picker__option-id">{{ defaultOption.detail }}</span>
+            </button>
+          </li>
 
-      <div class="picker__body">
+          <li v-for="(option, index) in visibleModels" :key="option.id" role="presentation">
+            <button
+              :id="optionId(showDefaultOption ? index + 1 : index)"
+              type="button"
+              role="option"
+              class="picker__option"
+              :class="{
+                'picker__option--active': (showDefaultOption ? index + 1 : index) === highlightedIndex,
+                'picker__option--current': option.id === modelName,
+              }"
+              :aria-selected="option.id === modelName"
+              @mouseenter="highlightedIndex = showDefaultOption ? index + 1 : index"
+              @click="choose(option.id)"
+            >
+              <span class="picker__option-top">
+                <span class="picker__option-label">{{ option.label }}</span>
+                <span class="picker__option-meta">
+                  <span v-if="formatContextLength(option.context_length)" class="picker__option-ctx">
+                    {{ formatContextLength(option.context_length) }}
+                  </span>
+                  <span v-if="option.id === modelName" class="picker__option-current">current</span>
+                </span>
+              </span>
+              <span class="picker__option-id">{{ option.id }}</span>
+            </button>
+          </li>
+        </ul>
+
         <p v-if="catalog.status === 'loading' && catalog.models.length === 0" class="picker__status" role="status">
           Loading models…
         </p>
-
-        <div v-else-if="catalog.status === 'error' && catalog.models.length === 0" class="picker__error" role="alert">
+        <div v-else-if="catalog.status === 'error' && catalog.models.length === 0" class="picker__error picker__error--spaced" role="alert">
           <p class="picker__error-text">{{ catalog.error }}</p>
           <button type="button" class="picker__button picker__button--small" @click="emit('retry')">Retry</button>
         </div>
+        <p v-else-if="hiddenCount > 0" class="picker__hint">
+          Showing {{ visibleModels.length }} of {{ filteredModels.length }} — type to narrow.
+        </p>
+      </template>
 
-        <template v-else-if="visibleModels.length > 0">
-          <ul id="model-options" ref="listElement" class="picker__list" role="listbox" aria-label="Available models">
-            <li v-for="(option, index) in visibleModels" :key="option.id" role="presentation">
-              <button
-                :id="optionId(index)"
-                type="button"
-                role="option"
-                class="picker__option"
-                :class="{
-                  'picker__option--active': index === highlightedIndex,
-                  'picker__option--current': option.id === modelName,
-                }"
-                :aria-selected="option.id === modelName"
-                @mouseenter="highlightedIndex = index"
-                @click="choose(option.id)"
-              >
-                <span class="picker__option-top">
-                  <span class="picker__option-label">{{ option.label }}</span>
-                  <span class="picker__option-meta">
-                    <span v-if="formatContextLength(option.context_length)" class="picker__option-ctx">
-                      {{ formatContextLength(option.context_length) }}
-                    </span>
-                    <span v-if="option.id === modelName" class="picker__option-current">current</span>
-                  </span>
-                </span>
-                <span class="picker__option-id">{{ option.id }}</span>
-              </button>
-            </li>
-          </ul>
-          <p v-if="hiddenCount > 0" class="picker__hint">
-            Showing {{ visibleModels.length }} of {{ filteredModels.length }} — type to narrow.
-          </p>
-        </template>
+      <p v-else-if="catalog.models.length > 0" class="picker__status">No models match “{{ trimmedQuery }}”.</p>
+      <p v-else class="picker__status">No models returned by {{ catalog.provider || 'the provider' }}.</p>
+    </div>
 
-        <p v-else-if="catalog.models.length > 0" class="picker__status">No models match “{{ trimmedQuery }}”.</p>
-        <p v-else class="picker__status">No models returned by {{ catalog.provider || 'the provider' }}.</p>
-      </div>
-
-      <p class="picker__note">A turn that is running finishes on the previous model.</p>
-
-      <div class="picker__actions">
-        <button type="button" class="picker__button" @click="close">Cancel</button>
-        <button
-          v-if="canUseCustom"
-          type="button"
-          class="picker__button picker__button--primary"
-          @click="choose(trimmedQuery)"
-        >
-          Use “{{ trimmedQuery }}”
-        </button>
-      </div>
-    </form>
-  </div>
+    <div v-if="canUseCustom" class="picker__custom">
+      <button
+        type="button"
+        class="picker__button picker__button--primary"
+        @click="choose(trimmedQuery)"
+      >
+        Use “{{ trimmedQuery }}”
+      </button>
+    </div>
+  </form>
 </template>
 
 <style scoped>
 .picker {
-  position: relative;
-  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-}
-
-.picker__trigger {
-  max-width: 100%;
-  min-height: 28px;
-  margin-left: -0.35rem;
-  padding: 0 0.35rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: transparent;
-  color: var(--ink-on-desk-muted);
-  border: 0;
-  border-radius: var(--radius-button);
-  font-family: var(--font-typewriter);
-  font-size: 0.8125rem;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-
-.picker__trigger:hover {
-  background: var(--desk-hover);
-  color: var(--link-on-desk-hover);
-}
-
-.picker__popover {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 0.4rem);
-  left: 0;
-  width: min(26rem, 88vw);
-  padding: 0.85rem;
-  background: var(--menu-ground);
-  color: var(--ink);
-  border-radius: var(--radius-paper);
-  box-shadow: var(--shadow-popover);
 }
 
 .picker__head {
@@ -301,7 +296,7 @@ function submit(): void {
 }
 
 .picker__list {
-  max-height: 15.5rem;
+  max-height: 16rem;
   margin: 0;
   padding: 0.15rem 0;
   list-style: none;
@@ -408,23 +403,20 @@ function submit(): void {
   background: var(--note-error);
 }
 
+.picker__error--spaced {
+  margin-top: 0.5rem;
+}
+
 .picker__error-text {
   margin: 0;
   font-size: var(--size-small);
   color: var(--error);
 }
 
-.picker__note {
-  margin: 0.55rem 0 0;
-  font-size: var(--size-small);
-  color: var(--ink-muted);
-}
-
-.picker__actions {
+.picker__custom {
   display: flex;
   justify-content: flex-end;
-  gap: 0.5rem;
-  margin-top: 0.65rem;
+  margin-top: 0.55rem;
 }
 
 .picker__button {
@@ -459,16 +451,5 @@ function submit(): void {
 
 .picker__button--primary:hover {
   background: var(--send-top);
-}
-
-@media (max-width: 760px) {
-  .picker__trigger {
-    min-height: 20px;
-    font-size: 0.6875rem;
-  }
-
-  .picker__popover {
-    width: min(22rem, 90vw);
-  }
 }
 </style>

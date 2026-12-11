@@ -88,10 +88,12 @@ class StoryReader:
 
     async def __call__(self, ctx: RunContext[Story], text: str) -> Reading:
         """Run the reader on a text and return its reading; its cost is counted in the writer's turn."""
+        preferred = await ctx.deps.read_review_model_name()
         try:
-            model = resolve_review_model(ctx.model, resolver=self.model_resolver, env_var=REVIEW_MODEL_ENV_VAR)
+            model = resolve_review_model(ctx.model, preferred=preferred, resolver=self.model_resolver, env_var=REVIEW_MODEL_ENV_VAR)
         except ModelNameError as error:
-            raise ReadingFailedError(f"{REVIEW_MODEL_ENV_VAR} is not a usable model, so the reading could not run: {error}") from error
+            source = "the story's review model" if (preferred or "").strip() else REVIEW_MODEL_ENV_VAR
+            raise ReadingFailedError(f"{source} is not a usable model, so the reading could not run: {error}") from error
         sub_usage = RunUsage()
         try:
             taste = await ctx.deps.read_taste()

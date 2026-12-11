@@ -44,6 +44,7 @@ export interface RoomState {
   story: string
   modelName: string
   modelFromStory: boolean
+  reviewModelName: string | null
   entries: LogEntry[]
   hiddenEntries: number
   agenda: AgendaItem[]
@@ -70,6 +71,7 @@ export function initialRoomState(story = ''): RoomState {
     story,
     modelName: '',
     modelFromStory: false,
+    reviewModelName: null,
     entries: [],
     hiddenEntries: 0,
     agenda: [],
@@ -201,6 +203,7 @@ export function applySnapshot(state: RoomState, snapshot: RoomSnapshot): RoomSta
     story: snapshot.story,
     modelName: snapshot.model_name,
     modelFromStory: snapshot.model_from_story,
+    reviewModelName: snapshot.review_model_name ?? null,
     entries: archived ? [archiveNotice(archived), ...snapshot.entries] : [...snapshot.entries],
     hiddenEntries: snapshot.hidden_entries,
     agenda: [...snapshot.agenda],
@@ -367,6 +370,8 @@ export const EVENT_REDUCERS: Reducers = {
   }),
 
   model_changed: (state, event) => ({ ...state, modelName: event.model_name, modelFromStory: true }),
+
+  review_model_changed: (state, event) => ({ ...state, reviewModelName: event.model_name }),
 
   notice: (state, event) => addNotice(state, event.level, event.text),
 }

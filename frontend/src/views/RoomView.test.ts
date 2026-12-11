@@ -11,6 +11,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
   interrupt: vi.fn(),
   listModels: vi.fn(),
   setModel: vi.fn(),
+  setReviewModel: vi.fn(),
   readScript: vi.fn(),
   listLore: vi.fn(),
   readLore: vi.fn(),
@@ -21,6 +22,7 @@ const SNAPSHOT: RoomSnapshot = {
   preset: 'default',
   model_name: 'muse-1',
   model_from_story: false,
+  review_model_name: null,
   entries: [
     { kind: 'message', role: 'user', text: 'Make Ines older.', reply_id: null },
     { kind: 'message', role: 'writer', text: 'I would **keep** the barometer.', reply_id: null },
@@ -56,9 +58,10 @@ function mountRoom() {
   vi.mocked(client.readLore).mockRejectedValue(new client.ApiError(404, 'No such file.'))
   vi.mocked(client.listModels).mockResolvedValue({ provider: 'openrouter', models: [], error: null })
   vi.mocked(client.setModel).mockResolvedValue(undefined)
+  vi.mocked(client.setReviewModel).mockResolvedValue(undefined)
   return mount(RoomView, {
     props: { name: 'tale' },
-    global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, Teleport: true } },
   })
 }
 
@@ -290,7 +293,7 @@ describe('RoomView', () => {
     expect(wrapper.get('[data-pane="book"]').find('.room__tab-mark').exists()).toBe(false)
   })
 
-  it('loads provider models on opening the model picker, filters them, and switches on select', async () => {
+  it('opens the models modal from the three-dots menu and configures both writer and reviewer models', async () => {
     const wrapper = mountRoom()
     vi.mocked(client.listModels).mockResolvedValue({
       provider: 'openrouter',
@@ -313,16 +316,33 @@ describe('RoomView', () => {
     handlers.onSnapshot(SNAPSHOT)
     await flushPromises()
 
-    await wrapper.get('.picker__trigger').trigger('click')
+    await wrapper.get('.header__more').trigger('click')
+    await wrapper.get('[data-action="models"]').trigger('click')
     await flushPromises()
     expect(client.listModels).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('#models-modal').exists()).toBe(true)
 
     await wrapper.get('#model-search').setValue('gemini')
-    const options = wrapper.findAll('[role="option"]')
-    expect(options).toHaveLength(1)
-    await options[0]!.trigger('click')
+    const writerOptions = wrapper.findAll('[role="option"]')
+    expect(writerOptions).toHaveLength(1)
+    await writerOptions[0]!.trigger('click')
     await flushPromises()
-
     expect(client.setModel).toHaveBeenCalledWith('tale', 'openrouter:google/gemini-2.5-pro')
+
+    // Switch to Reviewer tab and pick a separate reviewer model using the same UI.
+    await wrapper.get('[data-model-role="reviewer"]').trigger('click')
+    await wrapper.get('#model-search').setValue('claude')
+    const reviewerOptions = wrapper.findAll('[role="option"]')
+    expect(reviewerOptions).toHaveLength(1)
+    await reviewerOptions[0]!.trigger('click')
+    await flushPromises()
+    expect(client.setReviewModel).toHaveBeenCalledWith('tale', 'openrouter:anthropic/claude-sonnet-4.5')
+
+    // Simulate server event, then reset reviewer model back to main story default.
+    await emit({ type: 'review_model_changed', model_name: 'openrouter:anthropic/claude-sonnet-4.5' })
+    await wrapper.get('#model-search').setValue('')
+    await wrapper.get('[data-option="default"]').trigger('click')
+    await flushPromises()
+    expect(client.setReviewModel).toHaveBeenLastCalledWith('tale', null)
   })
 })

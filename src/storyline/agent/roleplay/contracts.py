@@ -1,13 +1,23 @@
 """Structured contracts shared across the roleplay orchestrator's router and side-agents."""
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from storyline.mechanics.oracle import Odds
 
 type RouteLane = Literal["table", "mixed_table_then_play", "transition", "play_inflection", "play"]
 type ProportionalityLevel = Literal["ordinary", "notable", "loaded"]
+type SlopCategory = Literal[
+    "tone_labeling",
+    "attention_seeking_npc",
+    "unrequested_language",
+    "continuity_or_logic",
+    "mystery_box_or_hook",
+    "pov_or_roll_call",
+    "stock_ai_prose",
+    "autonomy_or_freeze",
+]
 
 
 class RouteDecision(BaseModel):
@@ -86,6 +96,36 @@ class SettledInflection(BaseModel):
     roll_result: str | None = None
 
 
+class ProseIssue(BaseModel):
+    """One concrete, verbatim-quoted slop or continuity defect caught in a candidate draft beat."""
+
+    model_config = ConfigDict(frozen=True)
+
+    category: SlopCategory = Field(description="Which concrete defect class this excerpt exhibits.")
+    quote: str = Field(min_length=1, description="Exact verbatim excerpt copied from the candidate draft.")
+    why: str = Field(min_length=1, description="One plain sentence explaining what makes this excerpt slop or inconsistent.")
+    fix: str = Field(min_length=1, description="Concrete surgical fix: cut the line, remove the tone label, stay in the user's language, or fix the contradiction.")
+
+
+class ProseVerdict(BaseModel):
+    """Pre-commit prose judge verdict on a candidate PLAY draft."""
+
+    model_config = ConfigDict(frozen=True)
+
+    verdict: Literal["pass", "revise"] = Field(description="Default to 'pass'; return 'revise' only for concrete, quotable slop or continuity defects.")
+    issues: list[ProseIssue] = Field(
+        default_factory=list,
+        max_length=4,
+        description="Required when verdict is 'revise'; at most 4 concrete, quoted issues ordered worst first.",
+    )
+
+    @model_validator(mode="after")
+    def _revise_requires_issues(self) -> Self:
+        if self.verdict == "revise" and not self.issues:
+            raise ValueError("A 'revise' verdict must list at least one concrete quoted issue.")
+        return self
+
+
 class TableHandoff(BaseModel):
     """Signal from TABLE/ALIGN that the table setup or OOC update is complete and the turn should enter play immediately."""
 
@@ -109,3 +149,13 @@ class MaintenanceOutcome(BaseModel):
     lore_changed: bool = False
     clocks_changed: bool = False
     pulse_written: bool = False
+
+
+class SideToolRecord(BaseModel):
+    """A sealed tool or judge call executed by a roleplay side-agent (e.g. code-rolled oracle or prose judge) for evals/observability."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    arguments: str
+    result: str | None = None

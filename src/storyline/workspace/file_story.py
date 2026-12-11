@@ -58,6 +58,7 @@ class StorySettings(BaseModel):
     """Session settings a story keeps between runs."""
 
     model: str | None = None
+    review_model: str | None = None
 
 
 type TextChanger = Callable[[str], TextChange]
@@ -199,6 +200,19 @@ class FileStory:
 
         def update() -> None:
             settings = self._read_settings().model_copy(update={"model": model_name})
+            atomic_write(self.settings_path, settings.model_dump_json(indent=2).encode("utf-8"))
+
+        await self._locked(update)
+
+    async def read_review_model_name(self) -> str | None:
+        """Return the per-story reviewer model override, or None when it defaults to the main story model."""
+        return (await asyncio.to_thread(self._read_settings)).review_model
+
+    async def write_review_model_name(self, *, model_name: str | None) -> None:
+        """Remember or clear the per-story reviewer model, keeping any other settings."""
+
+        def update() -> None:
+            settings = self._read_settings().model_copy(update={"review_model": model_name})
             atomic_write(self.settings_path, settings.model_dump_json(indent=2).encode("utf-8"))
 
         await self._locked(update)

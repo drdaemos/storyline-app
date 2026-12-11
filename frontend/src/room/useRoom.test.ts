@@ -84,6 +84,7 @@ class FakeServer {
       preset: 'default',
       model_name: 'muse-1',
       model_from_story: false,
+      review_model_name: null,
       entries: [...this.entries],
       hidden_entries: 0,
       agenda: [],

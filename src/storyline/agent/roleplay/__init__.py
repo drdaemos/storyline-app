@@ -9,6 +9,7 @@ from storyline.agent.roleplay.context import (
     is_cast_sheet,
     match_active_cast,
     play_turn_prompt,
+    prose_judge_prompt,
     table_turn_prompt,
 )
 from storyline.agent.roleplay.contracts import (
@@ -16,9 +17,13 @@ from storyline.agent.roleplay.contracts import (
     MaintenanceOutcome,
     NpcReaction,
     PendingRoll,
+    ProseIssue,
+    ProseVerdict,
     RouteDecision,
     RouteLane,
     SettledInflection,
+    SideToolRecord,
+    SlopCategory,
     TableHandoff,
 )
 from storyline.agent.roleplay.inflection_agent import InflectionAgent
@@ -27,11 +32,17 @@ from storyline.agent.roleplay.orchestrator import (
     ROLEPLAY_PROMPTS_DIR,
     BackgroundChangeCallback,
     RoleplayOrchestrator,
-    SideToolRecord,
     create_play_agent,
     play_instructions,
     play_toolsets,
     recent_table_exchanges,
+)
+from storyline.agent.roleplay.prose_judge import (
+    ProseGate,
+    ProseJudgeAgent,
+    format_prose_critique,
+    gated_play_toolset,
+    prose_judge_instructions,
 )
 from storyline.agent.roleplay.router import RoleplayRouter
 from storyline.agent.roleplay.stage_agent import StageAgent
@@ -48,6 +59,10 @@ __all__ = (
     "NpcReaction",
     "PULSE_FILENAME",
     "PendingRoll",
+    "ProseGate",
+    "ProseIssue",
+    "ProseJudgeAgent",
+    "ProseVerdict",
     "ROLEPLAY_PROMPTS_DIR",
     "RoleplayOrchestrator",
     "RoleplayRouter",
@@ -55,17 +70,22 @@ __all__ = (
     "RouteLane",
     "SettledInflection",
     "SideToolRecord",
+    "SlopCategory",
     "StageAgent",
     "TableAlignAgent",
     "TableHandoff",
     "create_play_agent",
     "extract_play_bounds",
     "extract_play_continuity",
+    "format_prose_critique",
+    "gated_play_toolset",
     "is_cast_sheet",
     "match_active_cast",
     "play_instructions",
     "play_toolsets",
     "play_turn_prompt",
+    "prose_judge_instructions",
+    "prose_judge_prompt",
     "recent_table_exchanges",
     "table_turn_prompt",
 )
