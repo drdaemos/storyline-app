@@ -44,6 +44,7 @@ MAX_ACTIVE_CAST = 5
 ACTIVE_CAST_CHARACTERS = 1600
 CONTRAST_DIGEST_CHARACTERS = 4000
 INFLECTION_SCRIPT_CHARACTERS = 1800
+PROSE_JUDGE_SCRIPT_CHARACTERS = 2400
 MAINTENANCE_SCRIPT_CHARACTERS = 4500
 ROUTER_SCRIPT_CHARACTERS = 1000
 DEFAULT_PLAY_BOUNDS = "Persona autonomy: small gestures (default).\nContent limits: none set (open by default)."
@@ -343,6 +344,50 @@ async def inflection_prompt(
     return "\n\n".join(lines)
 
 
+async def prose_judge_prompt(
+    story: Story,
+    *,
+    draft: str,
+    user_prompt: str,
+    active_cast_filenames: Sequence[str] = (),
+    replacing: str | None = None,
+) -> str:
+    """Build the Taste-Blind, Director-Blind context for the pre-commit Prose Judge."""
+    script = await story.read_script()
+    lore = await story.list_lore()
+    active_cast = match_active_cast(
+        lore,
+        prompt_text=f"{user_prompt}\n{draft}",
+        script=script,
+        explicit_filenames=active_cast_filenames,
+    )
+    cast_bodies = await _read_lore_bodies(story, [item.filename for item in active_cast], char_limit=ACTIVE_CAST_CHARACTERS)
+    persona = await _read_optional_body(story, PERSONA_FILENAME)
+    style = await _read_optional_body(story, STYLE_GUIDE_FILENAME)
+    collab = await _read_optional_body(story, COLLABORATION_FILENAME)
+    plan = await _read_optional_body(story, PLAN_FILENAME)
+
+    tail = script[-PROSE_JUDGE_SCRIPT_CHARACTERS:] if len(script) > PROSE_JUDGE_SCRIPT_CHARACTERS else script
+    lines = [
+        f"User's latest message (match this language unless the user explicitly requested another):\n{user_prompt}",
+        f"Recent script.md (before this draft):\n{tail or '(empty — opening beat)'}",
+    ]
+    if cast_bodies:
+        lines.append("Active cast sheets (check for voice cloning, out-of-character behavior, or secret-contradicting props — never quote sealed filenames or secrets in your critique):\n" + "\n\n".join(f"### {filename}\n{body}" for filename, body in cast_bodies))
+    if persona is not None:
+        lines.append(f"### {PERSONA_FILENAME}\n{persona}")
+    if style is not None:
+        lines.append(f"### {STYLE_GUIDE_FILENAME}\n{style}")
+    lines.append(f"Play bounds (autonomy and content limits):\n{extract_play_bounds(collab)}")
+    continuity = extract_play_continuity(plan)
+    if continuity:
+        lines.append(f"Current continuity and commitments:\n{continuity}")
+    if replacing is not None:
+        lines.append(f"Existing excerpt being replaced:\n{replacing}")
+    lines.append(f"Candidate draft to inspect BEFORE committing to script.md:\n{draft}")
+    return "\n\n".join(lines)
+
+
 async def maintenance_prompt(
     story: Story,
     *,
@@ -356,6 +401,7 @@ async def maintenance_prompt(
     active_cast = match_active_cast(lore, prompt_text=user_prompt, script=script, explicit_filenames=active_cast_filenames)
     cast_bodies = await _read_lore_bodies(story, [item.filename for item in active_cast], char_limit=2400)
     persona = await _read_optional_body(story, PERSONA_FILENAME)
+    style = await _read_optional_body(story, STYLE_GUIDE_FILENAME)
     plan = await _read_optional_body(story, PLAN_FILENAME)
     director = await _read_optional_body(story, DIRECTOR_FILENAME)
     pulse = await _read_optional_body(story, PULSE_FILENAME)
@@ -373,6 +419,8 @@ async def maintenance_prompt(
         lines.append("Active cast sheets:\n" + "\n\n".join(rendered))
     if persona is not None:
         lines.append(f"### {PERSONA_FILENAME}\n{persona}")
+    if style is not None:
+        lines.append(f"### {STYLE_GUIDE_FILENAME}\n{style}")
     if plan is not None:
         lines.append(f"### {PLAN_FILENAME}\n{plan}")
     if director is not None:

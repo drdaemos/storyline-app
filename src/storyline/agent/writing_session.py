@@ -30,6 +30,7 @@ from storyline.agent.roleplay import (
     play_toolsets,
     recent_table_exchanges,
 )
+from storyline.agent.roleplay.prose_judge import gated_play_toolset
 from storyline.agent.roleplay.table_agent import TableRunResult
 from storyline.agent.story_context import turn_prompt, visible_prompt_text
 from storyline.agent.writer import DEFAULT_MODEL_NAME
@@ -452,50 +453,65 @@ class WritingTurn:
             user_prompt: list[UserContent] | None = prep.play_prompt
             settings: OpenRouterModelSettings | None = None
             starting_script_len = len(await self._story.read_script())
-            play_agent = create_play_agent(self._agent, starting_script_len=starting_script_len)
+            prose_gate = self._roleplay.create_prose_gate(
+                user_prompt=visible_user_prompt,
+                active_cast_filenames=prep.active_cast,
+                model=primary_model,
+                usage=usage,
+            )
+            play_agent = create_play_agent(
+                self._agent,
+                starting_script_len=starting_script_len,
+                workspace_toolset=gated_play_toolset(prose_gate) if prose_gate is not None else None,
+                retries=max(2, prose_gate.max_revisions + 2) if prose_gate is not None else 2,
+            )
             extra_toolsets = play_toolsets(setup.mechanics)[1:]
 
-            while True:
-                try:
+            try:
+                while True:
                     try:
-                        async with play_agent.iter(
-                            user_prompt,
-                            deps=self._story,
-                            message_history=model_history,
-                            model=primary_model,
-                            model_settings=settings,
-                            toolsets=extra_toolsets,
-                        ) as run:
-                            # Keep PLAY cancellable, but never inject raw mid-turn enqueues directly into
-                            # the taste-blind PLAY lane: queued prompts stay for the next routed turn.
-                            self._run = run
-                            self._accepts_enqueue = False
-                            if self._cancel_requested:
-                                run.cancel()
-                            seen_model_request = False
-                            async for node in run:
-                                if Agent.is_model_request_node(node):
-                                    if seen_model_request:
-                                        await self._history.save([*previous, *prior_turn_messages, *run.new_messages(), node.request])
-                                    seen_model_request = True
-                                if Agent.is_model_request_node(node) or Agent.is_call_tools_node(node):
-                                    if stream:
-                                        async with node.stream(run.ctx) as events:
-                                            async for event in events:
-                                                yield self._translate(event)
-                    finally:
-                        self._run = None
-                    break
-                except UnexpectedModelBehavior as error:
-                    if settings is not None or run is None or not _reasoning_cut_off(error):
-                        raise
-                    usage.incr(run.usage)
-                    cleaned = _without_cut_off_response(run.new_messages())
-                    prior_turn_messages.extend(cleaned)
-                    await self._history.save([*previous, *prior_turn_messages])
-                    model_history = [*projected, *prior_turn_messages]
-                    user_prompt = None
-                    settings = OpenRouterModelSettings(openrouter_reasoning={"effort": RETRY_REASONING_EFFORT})
+                        try:
+                            async with play_agent.iter(
+                                user_prompt,
+                                deps=self._story,
+                                message_history=model_history,
+                                model=primary_model,
+                                model_settings=settings,
+                                toolsets=extra_toolsets,
+                            ) as run:
+                                # Keep PLAY cancellable, but never inject raw mid-turn enqueues directly into
+                                # the taste-blind PLAY lane: queued prompts stay for the next routed turn.
+                                self._run = run
+                                self._accepts_enqueue = False
+                                if self._cancel_requested:
+                                    run.cancel()
+                                seen_model_request = False
+                                async for node in run:
+                                    if Agent.is_model_request_node(node):
+                                        if seen_model_request:
+                                            await self._history.save([*previous, *prior_turn_messages, *run.new_messages(), node.request])
+                                        seen_model_request = True
+                                    if Agent.is_model_request_node(node) or Agent.is_call_tools_node(node):
+                                        if stream:
+                                            async with node.stream(run.ctx) as events:
+                                                async for event in events:
+                                                    yield self._translate(event)
+                        finally:
+                            self._run = None
+                        break
+                    except UnexpectedModelBehavior as error:
+                        if settings is not None or run is None or not _reasoning_cut_off(error):
+                            raise
+                        usage.incr(run.usage)
+                        cleaned = _without_cut_off_response(run.new_messages())
+                        prior_turn_messages.extend(cleaned)
+                        await self._history.save([*previous, *prior_turn_messages])
+                        model_history = [*projected, *prior_turn_messages]
+                        user_prompt = None
+                        settings = OpenRouterModelSettings(openrouter_reasoning={"effort": RETRY_REASONING_EFFORT})
+            finally:
+                if prose_gate is not None and prose_gate.records:
+                    self._side_tool_calls.extend(prose_gate.records)
 
             all_new = [*prior_turn_messages, *run.new_messages()]
             await self._history.save([*previous, *all_new])

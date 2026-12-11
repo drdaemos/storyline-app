@@ -7,8 +7,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 from pydantic_ai import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.messages import ModelMessage, UserPromptPart
+from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
 from storyline.agent import TurnOutcome, WritingSession, create_writer_agent, project_play_history, visible_prompt_text
@@ -18,6 +20,9 @@ from storyline.agent.roleplay import (
     InflectionDecision,
     NpcReaction,
     PendingRoll,
+    ProseIssue,
+    ProseJudgeAgent,
+    ProseVerdict,
     RoleplayOrchestrator,
     RoleplayRouter,
     RouteDecision,
@@ -26,8 +31,11 @@ from storyline.agent.roleplay import (
     extract_play_continuity,
     play_instructions,
     play_turn_prompt,
+    prose_judge_instructions,
+    prose_judge_prompt,
 )
-from storyline.agent.roleplay.context import inflection_prompt, stage_prompt
+from storyline.agent.roleplay.context import inflection_prompt, maintenance_prompt, stage_prompt
+from storyline.agent.roleplay.maintenance import maintenance_instructions
 from storyline.agent.roleplay.stage_agent import StageOutcome, stage_instructions
 from storyline.agent.roleplay.table_agent import table_instructions
 from storyline.mechanics import OracleMechanic, resolve_mechanics
@@ -337,6 +345,9 @@ def _roleplay_scripted_model(
                 return ModelResponse(parts=[ToolCallPart(tool_name="write_lore", args={"filename": filename, "content": content}, tool_call_id="s-cast")])
             return ModelResponse(parts=[TextPart(content="Staged.")])
 
+        if "You are the Prose Judge for an interactive roleplay" in instructions:
+            return ModelResponse(parts=[TextPart(content=ProseVerdict(verdict="pass").model_dump_json())])
+
         if "You are the Silent Editor running out of band" in instructions:
             assert "append_to_script" not in tool_names
             if maintenance_pulse is not None and not any(part.tool_name == "write_lore" for part in returned):
@@ -410,16 +421,16 @@ async def test_inflection_rolls_code_oracle_pins_play_prompt_and_runs_pulse_life
         registry={**MECHANICS, "oracle": oracle},
     )
 
-    # Turn 1: INFLECTION -> code-rolled oracle -> PLAY -> async MAINTENANCE writes sealed/pulse.md
+    # Turn 1: INFLECTION -> code-rolled oracle -> PLAY (gated by prose judge) -> async MAINTENANCE writes sealed/pulse.md
     turn1 = session.turn("Unless there's a better offer?")
     await turn1.run()
     assert turn1.outcome is TurnOutcome.COMPLETED
     await session.wait_for_maintenance()
 
-    # Code-enforced oracle persisted roll to rolls.json and exposed side_tool_calls for evals.
+    # Code-enforced oracle persisted roll to rolls.json and exposed side_tool_calls (roll + prose_judge) for evals.
     rolls = await story.read_rolls()
     assert len(rolls) == 1 and rolls[0].answer == "no" and rolls[0].strong is True
-    assert len(turn1.side_tool_calls) == 1 and turn1.side_tool_calls[0].name == "roll"
+    assert [call.name for call in turn1.side_tool_calls] == ["roll", "prose_judge"]
 
     # PLAY saw pinned prompt, lean toolset (no edit_lore / write_taste / request_review), and committed inflection + roll.
     assert play_instructions() in play_prompts_seen[0]
@@ -565,6 +576,8 @@ async def test_play_output_validator_retries_when_prose_is_dumped_into_chat_inst
         instructions = str(info.instructions)
         if "You route incoming messages in an interactive roleplay session" in instructions:
             return ModelResponse(parts=[TextPart(content=RouteDecision(lane="play", active_cast=["sealed/camila.md"]).model_dump_json())])
+        if "You are the Prose Judge for an interactive roleplay" in instructions:
+            return ModelResponse(parts=[TextPart(content=ProseVerdict(verdict="pass").model_dump_json())])
         returned = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart)]
         play_calls += 1
         if play_calls == 1:
@@ -601,6 +614,8 @@ async def test_transition_loads_newly_minted_cast_without_pulling_offscreen_or_s
         returned = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart)]
         if "You route incoming messages in an interactive roleplay session" in instructions:
             return ModelResponse(parts=[TextPart(content=RouteDecision(lane="transition", active_cast=["sealed/camila.md"]).model_dump_json())])
+        if "You are the Prose Judge for an interactive roleplay" in instructions:
+            return ModelResponse(parts=[TextPart(content=ProseVerdict(verdict="pass").model_dump_json())])
         if "You are the Showrunner preparing a scene transition" in instructions:
             if len(returned) == 0:
                 # Offscreen update to Val (should NOT pull Val into the new room!)
@@ -668,6 +683,8 @@ async def test_mid_turn_ooc_prompt_queued_during_stage_never_enters_play_and_rou
         returned = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart)]
         if "You route incoming messages in an interactive roleplay session" in instructions:
             return ModelResponse(parts=[TextPart(content=RouteDecision(lane="table", reason="ooc request").model_dump_json())])
+        if "You are the Prose Judge for an interactive roleplay" in instructions:
+            return ModelResponse(parts=[TextPart(content=ProseVerdict(verdict="pass").model_dump_json())])
         if "You are the dramaturg and table partner" in instructions:
             user_texts = [
                 text
@@ -796,6 +813,8 @@ async def test_mid_turn_prompt_queued_during_play_stays_undelivered_for_next_tur
         instructions = str(info.instructions)
         if "You route incoming messages in an interactive roleplay session" in instructions:
             return ModelResponse(parts=[TextPart(content=RouteDecision(lane="play", active_cast=["sealed/camila.md"]).model_dump_json())])
+        if "You are the Prose Judge for an interactive roleplay" in instructions:
+            return ModelResponse(parts=[TextPart(content=ProseVerdict(verdict="pass").model_dump_json())])
         returned = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart)]
         play_seen_texts.extend(
             str(part.content)
@@ -852,11 +871,198 @@ async def test_enter_scene_handoff_preserves_original_user_prompt_for_undo_and_p
 
 
 @pytest.mark.asyncio
-async def test_roleplay_prompts_and_cast_framing_guard_against_interviews_pov_breaks_and_roll_calls(tmp_path: Path) -> None:
+async def test_prose_judge_catches_slop_before_commit_and_triggers_single_in_context_rewrite(tmp_path: Path) -> None:
+    story = await _roleplay_story(tmp_path, with_script=True)
+    sloppy_draft = '\n\n"Ja. Late night." Flat. Not offended, not warm. A beat. "Coffee\'s still in the pot. Don\'t."'
+    clean_draft = '\n\n"Late night," Camila says, setting her keys on the table and heading down the hall.'
+    judge_calls = 0
+    retry_feedback_seen: list[str] = []
+    script_change_events: list[StoryFilesChanged] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal judge_calls
+        instructions = str(info.instructions)
+        if "You route incoming messages in an interactive roleplay session" in instructions:
+            return ModelResponse(parts=[TextPart(content=RouteDecision(lane="play", active_cast=["sealed/camila.md"]).model_dump_json())])
+        if "You are the Prose Judge for an interactive roleplay" in instructions:
+            judge_calls += 1
+            verdict = ProseVerdict(
+                verdict="revise",
+                issues=[
+                    ProseIssue(
+                        category="tone_labeling",
+                        quote="Flat. Not offended, not warm. A beat.",
+                        why="Labels the tone out loud instead of letting the line carry it.",
+                        fix="Cut the tone tags and let the dialogue stand.",
+                    ),
+                    ProseIssue(
+                        category="attention_seeking_npc",
+                        quote="Coffee's still in the pot. Don't.",
+                        why="Random unprompted domestic remark tossed out to pull attention.",
+                        fix="Remove the coffee remark and let her head down the hall.",
+                    ),
+                ],
+            )
+            return ModelResponse(parts=[TextPart(content=verdict.model_dump_json())])
+
+        # PLAY lane
+        returned = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart)]
+        retries = [str(part.content) for message in messages if isinstance(message, ModelRequest) for part in message.parts if part.part_kind == "retry-prompt"]
+        retry_feedback_seen.extend(retries)
+        if not retries and not returned:
+            return ModelResponse(parts=[ToolCallPart(tool_name="append_to_script", args={"text": sloppy_draft}, tool_call_id="p-sloppy")])
+        if retries and not returned:
+            return ModelResponse(parts=[ToolCallPart(tool_name="append_to_script", args={"text": clean_draft}, tool_call_id="p-clean")])
+        return ModelResponse(parts=[TextPart(content="Updated.")])
+
+    async def stream_respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
+        response = respond(messages, info)
+        for index, part in enumerate(response.parts):
+            if isinstance(part, TextPart):
+                yield part.content
+            elif isinstance(part, ToolCallPart):
+                yield {index: DeltaToolCall(name=part.tool_name, json_args=part.args_as_json_str(), tool_call_id=part.tool_call_id)}
+
+    session = await WritingSession.open(
+        story=story,
+        agent=create_writer_agent(),
+        model=FunctionModel(respond, stream_function=stream_respond),
+        registry=MECHANICS,
+        roleplay=RoleplayOrchestrator(enable_async_maintenance=False, max_prose_revisions=1),
+    )
+    room = StoryRoom(session=session)
+
+    async def capture(event: RoomEvent) -> None:
+        if isinstance(event, StoryFilesChanged) and event.script:
+            script_change_events.append(event)
+
+    room.add_listener(capture)
+    await room.send_prompt('"Hey, all good?"')
+    await asyncio.wait_for(room.wait_until_idle(), timeout=3.0)
+
+    final_script = await story.read_script()
+    assert "Flat. Not offended, not warm." not in final_script
+    assert "Coffee's still in the pot" not in final_script
+    assert "setting her keys on the table" in final_script
+    assert judge_calls == 1
+    assert len(script_change_events) == 1
+    assert any("Flat. Not offended, not warm. A beat." in fb and "tone_labeling" in fb for fb in retry_feedback_seen)
+
+
+@pytest.mark.asyncio
+async def test_prose_judge_enforces_firewall_and_uses_review_model_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    story = await _roleplay_story(tmp_path, taste="SECRET_TASTE_NEVER_LEAK_TO_JUDGE")
+    prompt_text = await prose_judge_prompt(
+        story,
+        draft='She nods. "Late night." Flat. Not offended, not warm.',
+        user_prompt="I glance up from my phone.",
+        active_cast_filenames=["sealed/camila.md"],
+    )
+    assert "SECRET_TASTE_NEVER_LEAK_TO_JUDGE" not in prompt_text
+    assert "Player coasts on detached coolness" not in prompt_text
+    assert "Warm and fast-talking; irritated by cool-guy detachment" in prompt_text
+    assert "I glance up from my phone." in prompt_text
+    assert "Candidate draft to inspect BEFORE committing" in prompt_text
+
+    # Verify STORYLINE_REVIEW_MODEL is honored via model_resolver.
+    resolved_names: list[str] = []
+    monkeypatch.setenv("STORYLINE_REVIEW_MODEL", "openai:gpt-4o-mini")
+
+    def resolver(name: str) -> Model:
+        resolved_names.append(name)
+        return FunctionModel(lambda _m, _i: ModelResponse(parts=[TextPart(content=ProseVerdict(verdict="pass").model_dump_json())]))
+
+    judge = ProseJudgeAgent(model_resolver=resolver)
+    verdict = await judge.judge(
+        story,
+        draft="Camila packs her cable without looking up.",
+        user_prompt="I stay by the amp.",
+        active_cast_filenames=["sealed/camila.md"],
+        model=FunctionModel(lambda _m, _i: (_ for _ in ()).throw(AssertionError("Should have used review model"))),
+    )
+    assert verdict is not None and verdict.verdict == "pass"
+    assert resolved_names == ["openai:gpt-4o-mini"]
+
+
+@pytest.mark.asyncio
+async def test_prose_judge_fails_open_on_error_and_only_gates_substantial_edit_script(tmp_path: Path) -> None:
+    story = await _roleplay_story(tmp_path, with_script=True)
+    # 1. Fail-open on judge error
+    def broken_judge(_: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        instructions = str(info.instructions)
+        if "You route incoming messages in an interactive roleplay session" in instructions:
+            return ModelResponse(parts=[TextPart(content=RouteDecision(lane="play", active_cast=["sealed/camila.md"]).model_dump_json())])
+        if "You are the Prose Judge for an interactive roleplay" in instructions:
+            return ModelResponse(parts=[TextPart(content="not valid json")])
+        returned = [part for message in _ if isinstance(message, ModelRequest) for part in message.parts if isinstance(part, ToolReturnPart)]
+        if not returned:
+            return ModelResponse(parts=[ToolCallPart(tool_name="append_to_script", args={"text": "\n\nJules checks his watch."}, tool_call_id="p-1")])
+        return ModelResponse(parts=[TextPart(content="Updated.")])
+
+    session = await WritingSession.open(
+        story=story,
+        agent=create_writer_agent(),
+        model=FunctionModel(broken_judge),
+        registry=MECHANICS,
+        roleplay=RoleplayOrchestrator(enable_async_maintenance=False),
+    )
+    turn = session.turn("I glance at Jules.")
+    await turn.run()
+    assert turn.outcome is TurnOutcome.COMPLETED
+    assert "Jules checks his watch." in await story.read_script()
+
+    # 2. Small edit_script skips the judge; substantial edit_script (>= 150 chars) invokes it.
+    judge_calls = 0
+
+    def edit_model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal judge_calls
+        instructions = str(info.instructions)
+        if "You route incoming messages in an interactive roleplay session" in instructions:
+            return ModelResponse(parts=[TextPart(content=RouteDecision(lane="play", active_cast=["sealed/camila.md"]).model_dump_json())])
+        if "You are the Prose Judge for an interactive roleplay" in instructions:
+            judge_calls += 1
+            return ModelResponse(parts=[TextPart(content=ProseVerdict(verdict="pass").model_dump_json())])
+        edit_returns = [
+            part
+            for message in messages
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+            if isinstance(part, ToolReturnPart) and part.tool_name == "edit_script"
+        ]
+        if len(edit_returns) == 0:
+            return ModelResponse(parts=[ToolCallPart(tool_name="edit_script", args={"find": "Jules checks his watch.", "replace": "Jules checks his phone."}, tool_call_id="e-small")])
+        if len(edit_returns) == 1:
+            long_replace = "Jules checks his phone, sighs once, and walks back toward the side door where the van's hazard lights are still ticking amber across the wet concrete bay floor."
+            return ModelResponse(parts=[ToolCallPart(tool_name="edit_script", args={"find": "Jules checks his phone.", "replace": long_replace}, tool_call_id="e-large")])
+        return ModelResponse(parts=[TextPart(content="Updated.")])
+
+    session2 = await WritingSession.open(
+        story=story,
+        agent=create_writer_agent(),
+        model=FunctionModel(edit_model),
+        registry=MECHANICS,
+        roleplay=RoleplayOrchestrator(enable_async_maintenance=False),
+    )
+    turn2 = session2.turn("Fix that last bit.")
+    await turn2.run()
+    assert turn2.outcome is TurnOutcome.COMPLETED
+    assert judge_calls == 1
+
+
+def test_prose_verdict_requires_issues_when_revising() -> None:
+    assert ProseVerdict(verdict="pass").issues == []
+    with pytest.raises(ValidationError):
+        ProseVerdict(verdict="revise", issues=[])
+
+
+@pytest.mark.asyncio
+async def test_roleplay_prompts_and_cast_framing_guard_against_interviews_pov_breaks_roll_calls_and_slop(tmp_path: Path) -> None:
     table_text = table_instructions().casefold()
     assert "interview" in table_text or "dating-app" in table_text
     assert "binaries" in table_text or "a-vs-b" in table_text
     assert "stay at the table" in table_text
+    assert "foreign-language" in table_text or "language the user writes in" in table_text
+    assert "placeholder name" in table_text
 
     stage_text = stage_instructions().casefold()
     assert "1–3" in stage_text or "1-3" in stage_text
@@ -866,6 +1072,17 @@ async def test_roleplay_prompts_and_cast_framing_guard_against_interviews_pov_br
     assert "vantage point" in play_text
     assert "never name strangers" in play_text
     assert "roll-call" in play_text
+    assert "never label your own tone" in play_text
+    assert "perform for the protagonist's attention" in play_text
+    assert "language the user writes in" in play_text
+
+    judge_text = prose_judge_instructions().casefold()
+    for category in ("tone_labeling", "attention_seeking_npc", "unrequested_language", "continuity_or_logic", "pov_or_roll_call"):
+        assert category in judge_text
+
+    maint_text = maintenance_instructions().casefold()
+    assert "placeholder name" in maint_text
+    assert "tone-labeling" in maint_text
 
     story = await _roleplay_story(tmp_path)
     mechanics = resolve_mechanics(BUNDLED_PRESETS.get("roleplay").mechanics, MECHANICS)
@@ -873,4 +1090,8 @@ async def test_roleplay_prompts_and_cast_framing_guard_against_interviews_pov_br
     snap_text = str(snapshot).casefold()
     assert "roll-call" in snap_text
     assert "name strangers" in snap_text
+
+    maint_prompt = await maintenance_prompt(story, user_prompt="I'm Paolo.", active_cast_filenames=["sealed/camila.md"], mechanics=mechanics)
+    assert "### style.md" in maint_prompt
+
 
