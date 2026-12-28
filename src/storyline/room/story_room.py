@@ -49,6 +49,7 @@ from storyline.room.protocol import (
     ReplyDelta,
     ReplyFinished,
     ReplyStarted,
+    ReviewModelChanged,
     RoomEvent,
     RoomSnapshot,
     StoryFilesChanged,
@@ -173,6 +174,10 @@ class StoryRoom:
         return self._session.model_name
 
     @property
+    def review_model_name(self) -> str | None:
+        return self._session.review_model_name
+
+    @property
     def busy(self) -> bool:
         """Whether the writer is working on a turn."""
         return self._busy
@@ -190,6 +195,7 @@ class StoryRoom:
             preset=self._session.preset_id,
             model_name=self.model_name,
             model_from_story=self._session.model_from_story,
+            review_model_name=self.review_model_name,
             entries=tuple(shown),
             hidden_entries=len(entries) - len(shown),
             agenda=self._agenda,
@@ -261,6 +267,12 @@ class StoryRoom:
         async with self._state_lock:
             await self._session.set_model(model_name)
             await self._emit(ModelChanged(model_name=model_name))
+
+    async def set_review_model(self, model_name: str | None) -> None:
+        """Use a separate reviewer model from the next turn on, or clear it with None to default to the main story model."""
+        async with self._state_lock:
+            await self._session.set_review_model(model_name)
+            await self._emit(ReviewModelChanged(model_name=self._session.review_model_name))
 
     async def undo_last_turn(self) -> bool:
         """Remove the last turn and hand its prompt back as a draft; False when there is nothing to undo.

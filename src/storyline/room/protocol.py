@@ -29,6 +29,7 @@ class Operation(StrEnum):
     """Start a turn; while the writer works, queue the prompt for its next step."""
     INTERRUPT = "interrupt"
     SET_MODEL = "set_model"
+    SET_REVIEW_MODEL = "set_review_model"
     UNDO_LAST_TURN = "undo_last_turn"
     CLEAR_CONVERSATION = "clear_conversation"
     READ_SCRIPT = "read_script"
@@ -205,6 +206,13 @@ class ModelChanged(_Data):
     model_name: str
 
 
+class ReviewModelChanged(_Data):
+    """The story's reviewer model changed (None means defaulting to the main story model)."""
+
+    type: Literal["review_model_changed"] = "review_model_changed"
+    model_name: str | None = None
+
+
 class Notice(_Data):
     """Something the room has to tell the user that is not part of the conversation."""
 
@@ -229,6 +237,7 @@ EVENT_TYPES: tuple[type[_Data], ...] = (
     ConversationReplaced,
     DraftRestored,
     ModelChanged,
+    ReviewModelChanged,
     Notice,
 )
 
@@ -248,6 +257,7 @@ type RoomEvent = Annotated[
     | ConversationReplaced
     | DraftRestored
     | ModelChanged
+    | ReviewModelChanged
     | Notice,
     Field(discriminator="type"),
 ]
@@ -272,6 +282,8 @@ class RoomSnapshot(_Data):
     model_name: str
     model_from_story: bool
     """Whether the model is the one remembered in the story rather than the default."""
+    review_model_name: str | None = None
+    """Separate reviewer model remembered in the story, or None when defaulting to the main story model."""
     entries: tuple[Entry, ...]
     hidden_entries: int
     """Older entries left out of ``entries``."""

@@ -13,6 +13,7 @@ export type Operation =
   | 'send_prompt'
   | 'interrupt'
   | 'set_model'
+  | 'set_review_model'
   | 'undo_last_turn'
   | 'clear_conversation'
   | 'read_script'
@@ -73,6 +74,7 @@ export interface RoomSnapshot {
   preset: string
   model_name: string
   model_from_story: boolean
+  review_model_name: string | null
   entries: Entry[]
   hidden_entries: number
   agenda: AgendaItem[]
@@ -105,6 +107,7 @@ export type RoomEvent =
   | { type: 'conversation_replaced'; entries: Entry[]; hidden_entries: number }
   | { type: 'draft_restored'; text: string }
   | { type: 'model_changed'; model_name: string }
+  | { type: 'review_model_changed'; model_name: string | null }
   | { type: 'notice'; level: NoticeLevel; text: string }
 
 export type RoomEventType = RoomEvent['type']

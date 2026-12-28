@@ -271,6 +271,27 @@ async def test_a_model_no_turn_could_run_on_is_refused_and_not_remembered(tmp_pa
 
 
 @pytest.mark.asyncio
+async def test_setting_and_clearing_the_review_model_is_remembered_in_the_story(tmp_path) -> None:
+    async with http_client(local_app(tmp_path)) as client:
+        await _create(client, "harbor")
+        changed = await client.put("/api/stories/harbor/review-model", json={"model_name": "openrouter:critic/model"})
+        story = await _workspace(tmp_path).open_story(name="harbor")
+        assert changed.status_code == 204
+        assert await story.read_review_model_name() == "openrouter:critic/model"
+
+        refused = await client.put("/api/stories/harbor/review-model", json={"model_name": "not-a-valid-model"})
+        assert refused.status_code == 400
+        assert await story.read_review_model_name() == "openrouter:critic/model"
+
+        cleared = await client.put("/api/stories/harbor/review-model", json={"model_name": None})
+        assert cleared.status_code == 204
+        assert await story.read_review_model_name() is None
+
+        missing = await client.put("/api/stories/missing/review-model", json={"model_name": "openrouter:critic/model"})
+        assert missing.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_listing_models_returns_the_configured_providers_catalog(tmp_path) -> None:
     catalog = ModelCatalog(
         default_model_name=DEFAULT_MODEL,

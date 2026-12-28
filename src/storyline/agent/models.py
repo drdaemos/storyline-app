@@ -73,11 +73,12 @@ resolve_model = _ModelResolver()
 def resolve_review_model(
     fallback: Model | str,
     *,
+    preferred: str | None = None,
     resolver: Callable[[str], Model | str] | None = None,
     env_var: str = REVIEW_MODEL_ENV_VAR,
 ) -> Model | str:
-    """Return the configured review/reader model, or ``fallback`` when unset; raise ``ModelNameError`` when unusable."""
-    name = os.getenv(env_var, "").strip()
+    """Return the per-story review model, else ``STORYLINE_REVIEW_MODEL``, else ``fallback``; raise ``ModelNameError`` when unusable."""
+    name = (preferred or "").strip() or os.getenv(env_var, "").strip()
     if not name:
         return fallback
     validate_model_name(name)

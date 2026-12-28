@@ -24,6 +24,7 @@ from storyline.room import (
     ReplyDelta,
     ReplyFinished,
     ReplyStarted,
+    ReviewModelChanged,
     RoomBusyError,
     RoomEvent,
     StoryFilesChanged,
@@ -85,6 +86,7 @@ class StorylineTui(App[None]):
         Operation.SEND_PROMPT: "enter",
         Operation.INTERRUPT: "escape",
         Operation.SET_MODEL: "/model",
+        Operation.SET_REVIEW_MODEL: "/review-model",
         Operation.LIST_MODELS: "/models",
         Operation.UNDO_LAST_TURN: "/undo",
         Operation.CLEAR_CONVERSATION: "/clear",
@@ -112,6 +114,7 @@ class StorylineTui(App[None]):
         ConversationReplaced: "_show_conversation_replaced",
         DraftRestored: "_show_draft",
         ModelChanged: "_show_model_changed",
+        ReviewModelChanged: "_show_review_model_changed",
         Notice: "_show_notice",
     }
     """The method that draws each kind of room event."""
@@ -130,6 +133,11 @@ class StorylineTui(App[None]):
             for command in (
                 SlashCommand(name="/help", description="List commands and keys", run=self._help_command),
                 SlashCommand(name="/model", description="Show or set the active model", run=self._model_command),
+                SlashCommand(
+                    name="/review-model",
+                    description="Show or set the reviewer model (/review-model default resets to the story model)",
+                    run=self._review_model_command,
+                ),
                 SlashCommand(name="/models", description="List models from the configured provider; /models <query> filters them", run=self._models_command),
                 SlashCommand(name="/stories", description="List the stories in the workspace", run=self._stories_command),
                 SlashCommand(name="/story", description="Show or switch the active story", run=self._story_command),
@@ -230,6 +238,24 @@ class StorylineTui(App[None]):
             else:
                 self._state.default_model_name = argument
                 await self._show_model_changed(ModelChanged(model_name=argument))
+
+    async def _review_model_command(self, argument: str) -> None:
+        room = await self._require_room()
+        if room is None:
+            return
+        if not argument:
+            current = room.review_model_name
+            label = current if current is not None else f"default ({room.model_name})"
+            await self._message_log.add_message(MessageKind.SYSTEM, f"Reviewer model: {label}")
+            return
+        target = None if argument.casefold() in {"default", "reset", "none"} else argument
+        if target is not None:
+            try:
+                validate_model_name(target)
+            except ModelNameError as error:
+                await self._message_log.add_message(MessageKind.ERROR, str(error))
+                return
+        await room.set_review_model(target)
 
     async def _models_command(self, argument: str) -> None:
         result = await self._model_catalog.list_models()
@@ -521,6 +547,13 @@ class StorylineTui(App[None]):
         self._prompt.placeholder = self._prompt_placeholder()
         note = " (from the next turn)" if self._busy else ""
         await self._message_log.add_message(MessageKind.SYSTEM, f"Model set to: {event.model_name}{note}")
+
+    async def _show_review_model_changed(self, event: ReviewModelChanged) -> None:
+        note = " (from the next turn)" if self._busy else ""
+        if event.model_name is None:
+            await self._message_log.add_message(MessageKind.SYSTEM, f"Reviewer model reset to story default ({self._state.model_name}){note}")
+        else:
+            await self._message_log.add_message(MessageKind.SYSTEM, f"Reviewer model set to: {event.model_name}{note}")
 
     async def _show_notice(self, event: Notice) -> None:
         await self._message_log.add_message(MessageKind.ERROR if event.level == "error" else MessageKind.SYSTEM, event.text)

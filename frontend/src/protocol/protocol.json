@@ -403,6 +403,31 @@
         "title": "ReplyStarted",
         "type": "object"
       },
+      "ReviewModelChanged": {
+        "description": "The story's reviewer model changed (None means defaulting to the main story model).",
+        "properties": {
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model Name"
+          },
+          "type": {
+            "const": "review_model_changed",
+            "default": "review_model_changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "ReviewModelChanged",
+        "type": "object"
+      },
       "StoryFilesChanged": {
         "description": "The writer changed the story's files; an interface showing them should read them again.",
         "properties": {
@@ -619,6 +644,7 @@
         "reply_delta": "#/$defs/ReplyDelta",
         "reply_finished": "#/$defs/ReplyFinished",
         "reply_started": "#/$defs/ReplyStarted",
+        "review_model_changed": "#/$defs/ReviewModelChanged",
         "story_files_changed": "#/$defs/StoryFilesChanged",
         "tool_call_finished": "#/$defs/ToolCallFinished",
         "tool_call_started": "#/$defs/ToolCallStarted",
@@ -674,6 +700,9 @@
         "$ref": "#/$defs/ModelChanged"
       },
       {
+        "$ref": "#/$defs/ReviewModelChanged"
+      },
+      {
         "$ref": "#/$defs/Notice"
       }
     ]
@@ -694,6 +723,7 @@
     "conversation_replaced",
     "draft_restored",
     "model_changed",
+    "review_model_changed",
     "notice"
   ],
   "operations": [
@@ -705,6 +735,7 @@
     "send_prompt",
     "interrupt",
     "set_model",
+    "set_review_model",
     "undo_last_turn",
     "clear_conversation",
     "read_script",
@@ -1000,6 +1031,18 @@
         },
         "title": "Queue",
         "type": "array"
+      },
+      "review_model_name": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Review Model Name"
       },
       "story": {
         "title": "Story",

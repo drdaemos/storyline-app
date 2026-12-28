@@ -2,7 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { ModelCatalogState } from '@/room/useModels'
-import ModelPicker from './ModelPicker.vue'
+import ModelsModal from './ModelsModal.vue'
 import { useDismiss } from './useDismiss'
 
 export interface PanelToggle {
@@ -16,6 +16,7 @@ export interface PanelToggle {
 defineProps<{
   story: string
   modelName: string
+  reviewModelName: string | null
   modelCatalog: ModelCatalogState
   /** Undo and clear need the writer to be idle. */
   working: boolean
@@ -27,6 +28,7 @@ defineProps<{
 
 const emit = defineEmits<{
   'change-model': [name: string]
+  'change-review-model': [name: string | null]
   'open-models': []
   'retry-models': []
   'toggle-panel': [id: string]
@@ -36,6 +38,7 @@ const emit = defineEmits<{
 
 // Overflow menu
 const menuOpen = ref(false)
+const modelsOpen = ref(false)
 const confirmingClear = ref(false)
 const menuRoot = ref<HTMLElement | null>(null)
 const menuButton = ref<HTMLButtonElement | null>(null)
@@ -51,6 +54,17 @@ watch(confirmingClear, async (confirming) => {
   await nextTick()
   keepButton.value?.focus()
 })
+
+function openModels(): void {
+  menuOpen.value = false
+  modelsOpen.value = true
+  emit('open-models')
+}
+
+function closeModels(): void {
+  modelsOpen.value = false
+  menuButton.value?.focus()
+}
 
 function undo(): void {
   menuOpen.value = false
@@ -74,13 +88,9 @@ function clear(): void {
     <div class="header__name">
       <h1 class="header__title">{{ story }}</h1>
       <div class="header__line">
-        <ModelPicker
-          :model-name="modelName"
-          :catalog="modelCatalog"
-          @select="emit('change-model', $event)"
-          @open="emit('open-models')"
-          @retry="emit('retry-models')"
-        />
+        <span class="header__model" :title="reviewModelName ? `Writer: ${modelName} · Reviewer: ${reviewModelName}` : `Model: ${modelName}`">
+          {{ modelName }}<template v-if="reviewModelName"> · review: {{ reviewModelName }}</template>
+        </span>
         <span class="header__connection" role="status">{{ connectionNote }}</span>
       </div>
     </div>
@@ -117,13 +127,16 @@ function clear(): void {
         </button>
         <div v-if="menuOpen" id="more-popover" class="popover popover--menu on-paper">
           <template v-if="!confirmingClear">
+            <button type="button" class="menu-item menu-item--divided" data-action="models" @click="openModels">
+              Models…
+            </button>
             <button type="button" class="menu-item" :disabled="working" @click="undo">
               Undo last exchange
             </button>
             <button type="button" class="menu-item" :disabled="working" @click="confirmingClear = true">
               Clear conversation
             </button>
-            <p v-if="working" class="popover__note">These wait until the writer is done.</p>
+            <p v-if="working" class="popover__note">Undo and clear wait until the writer is done.</p>
           </template>
           <template v-else>
             <p class="popover__note popover__note--strong" role="alert">
@@ -141,6 +154,17 @@ function clear(): void {
         </div>
       </div>
     </div>
+
+    <ModelsModal
+      :open="modelsOpen"
+      :model-name="modelName"
+      :review-model-name="reviewModelName"
+      :catalog="modelCatalog"
+      @close="closeModels"
+      @change-model="emit('change-model', $event)"
+      @change-review-model="emit('change-review-model', $event)"
+      @retry="emit('retry-models')"
+    />
   </header>
 </template>
 
@@ -203,6 +227,20 @@ function clear(): void {
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
+}
+
+.header__model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-typewriter);
+  font-size: 0.8125rem;
+  color: var(--ink-on-desk-muted);
+}
+
+.header__model:empty {
+  display: none;
 }
 
 .header__connection {
@@ -345,6 +383,14 @@ function clear(): void {
   border-color: transparent;
 }
 
+.menu-item--divided {
+  margin-bottom: 0.25rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--paper-rule-warm);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
 .menu-item:hover:not(:disabled) {
   background: var(--menu-hover);
 }
@@ -390,6 +436,7 @@ function clear(): void {
     line-height: 1.15;
   }
 
+  .header__model,
   .header__connection {
     font-size: 0.6875rem;
   }

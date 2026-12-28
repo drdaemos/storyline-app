@@ -15,6 +15,7 @@ OPERATION_ROUTES: Mapping[Operation, tuple[str, str]] = MappingProxyType(
         Operation.SEND_PROMPT: ("POST", "/api/stories/{story}/prompts"),
         Operation.INTERRUPT: ("POST", "/api/stories/{story}/interrupt"),
         Operation.SET_MODEL: ("PUT", "/api/stories/{story}/model"),
+        Operation.SET_REVIEW_MODEL: ("PUT", "/api/stories/{story}/review-model"),
         Operation.UNDO_LAST_TURN: ("POST", "/api/stories/{story}/undo"),
         Operation.CLEAR_CONVERSATION: ("POST", "/api/stories/{story}/clear"),
         Operation.READ_SCRIPT: ("GET", "/api/stories/{story}/script"),

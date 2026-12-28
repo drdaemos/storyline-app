@@ -25,6 +25,7 @@ function snapshot(overrides: Partial<RoomSnapshot> = {}): RoomSnapshot {
     preset: 'default',
     model_name: 'muse-1',
     model_from_story: false,
+    review_model_name: null,
     entries: [],
     hidden_entries: 0,
     agenda: [],
@@ -332,6 +333,13 @@ describe('event reducers', () => {
   it('model_changed sets the model and marks it as the story\'s own', () => {
     const state = reduce(loaded(), { type: 'model_changed', model_name: 'muse-9' })
     expect(state).toMatchObject({ modelName: 'muse-9', modelFromStory: true })
+  })
+
+  it('review_model_changed sets and clears the separate reviewer model', () => {
+    const set = reduce(loaded(), { type: 'review_model_changed', model_name: 'critic-1' })
+    expect(set.reviewModelName).toBe('critic-1')
+    const reset = reduce(set, { type: 'review_model_changed', model_name: null })
+    expect(reset.reviewModelName).toBeNull()
   })
 
   it('notice adds a notice to the log', () => {

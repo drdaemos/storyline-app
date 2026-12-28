@@ -15,9 +15,10 @@ from pydantic_ai.toolsets import AbstractToolset
 from pydantic_ai.usage import RunUsage
 
 from storyline.agent.roleplay.context import PULSE_FILENAME, match_active_cast, play_turn_prompt
-from storyline.agent.roleplay.contracts import MaintenanceOutcome, RouteDecision, SettledInflection
+from storyline.agent.roleplay.contracts import MaintenanceOutcome, RouteDecision, SettledInflection, SideToolRecord
 from storyline.agent.roleplay.inflection_agent import InflectionAgent
 from storyline.agent.roleplay.maintenance import MaintenanceAgent
+from storyline.agent.roleplay.prose_judge import DEFAULT_MAX_PROSE_REVISIONS, ProseGate, ProseJudgeAgent
 from storyline.agent.roleplay.router import RoleplayRouter
 from storyline.agent.roleplay.stage_agent import StageAgent, StageOutcome
 from storyline.agent.roleplay.table_agent import TableAlignAgent
@@ -44,15 +45,6 @@ type BackgroundChangeCallback = Callable[[bool, bool], Awaitable[None]]
 def play_instructions() -> str:
     """Return the permanently pinned system prompt for the cached PLAY lane."""
     return PLAY_PROMPT_PATH.read_text(encoding="utf-8").strip()
-
-
-@dataclass(frozen=True)
-class SideToolRecord:
-    """A sealed tool call executed by a side-agent (e.g. code-rolled oracle in INFLECTION) for evals/observability."""
-
-    name: str
-    arguments: str
-    result: str | None = None
 
 
 @dataclass
@@ -122,18 +114,44 @@ class RoleplayOrchestrator:
         table_agent: TableAlignAgent | None = None,
         stage_agent: StageAgent | None = None,
         inflection_agent: InflectionAgent | None = None,
+        prose_judge: ProseJudgeAgent | None = None,
         maintenance_agent: MaintenanceAgent | None = None,
         on_background_change: BackgroundChangeCallback | None = None,
+        enable_prose_judge: bool = True,
+        max_prose_revisions: int = DEFAULT_MAX_PROSE_REVISIONS,
         enable_async_maintenance: bool = True,
     ) -> None:
         self.router = router or RoleplayRouter()
         self.table_agent = table_agent or TableAlignAgent()
         self.stage_agent = stage_agent or StageAgent()
         self.inflection_agent = inflection_agent or InflectionAgent()
+        self.prose_judge = prose_judge or ProseJudgeAgent()
         self.maintenance_agent = maintenance_agent or MaintenanceAgent()
         self._on_background_change = on_background_change
+        self._enable_prose_judge = enable_prose_judge
+        self._max_prose_revisions = max(0, max_prose_revisions)
         self._enable_async_maintenance = enable_async_maintenance
         self._maintenance_task: asyncio.Task[MaintenanceOutcome] | None = None
+
+    def create_prose_gate(
+        self,
+        *,
+        user_prompt: str,
+        active_cast_filenames: Sequence[str],
+        model: Model | str,
+        usage: RunUsage | None = None,
+    ) -> ProseGate | None:
+        """Build a per-turn pre-commit prose judge gate for PLAY, or None when disabled."""
+        if not self._enable_prose_judge or self._max_prose_revisions < 1:
+            return None
+        return ProseGate(
+            self.prose_judge,
+            user_prompt=user_prompt,
+            active_cast_filenames=active_cast_filenames,
+            model=model,
+            usage=usage,
+            max_revisions=self._max_prose_revisions,
+        )
 
     def set_background_change_callback(self, callback: BackgroundChangeCallback | None) -> None:
         self._on_background_change = callback
@@ -332,7 +350,13 @@ async def _read_pulse(story: Story) -> str | None:
         return None
 
 
-def create_play_agent(base_agent: Agent[Story, str], *, starting_script_len: int | None = None) -> Agent[Story, str]:
+def create_play_agent(
+    base_agent: Agent[Story, str],
+    *,
+    starting_script_len: int | None = None,
+    workspace_toolset: AbstractToolset[Story] | None = None,
+    retries: int = 2,
+) -> Agent[Story, str]:
     """Create the cached PLAY agent inheriting the writer's model/settings, pinned to ``play.md`` and ``PLAY_TOOLSET``.
 
     When ``starting_script_len`` is provided, an output validator rejects long prose dumped into chat without calling
@@ -343,9 +367,9 @@ def create_play_agent(base_agent: Agent[Story, str], *, starting_script_len: int
         name="storyline_roleplay_play",
         deps_type=Story,
         instructions=play_instructions(),
-        toolsets=[PLAY_TOOLSET],
+        toolsets=[workspace_toolset or PLAY_TOOLSET],
         model_settings=base_agent.model_settings,
-        retries=2,
+        retries=retries,
     )
     if starting_script_len is not None:
 

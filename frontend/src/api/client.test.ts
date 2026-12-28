@@ -15,6 +15,7 @@ import {
   readScript,
   sendPrompt,
   setModel,
+  setReviewModel,
   undoLastTurn,
 } from './client'
 
@@ -97,16 +98,20 @@ describe('API client', () => {
     expect(calls[0]?.url).toBe('/api/stories/a%20tale/lore/sealed/vera%20ok.md')
   })
 
-  it('sends a prompt, interrupts, sets the model and clears, on the right routes', async () => {
+  it('sends a prompt, interrupts, sets the models and clears, on the right routes', async () => {
     const calls = mockFetch(() => new Response(null, { status: 204 }))
     await sendPrompt('a tale', 'Hello')
     await interrupt('a tale')
     await setModel('a tale', 'muse-2')
+    await setReviewModel('a tale', 'critic-1')
+    await setReviewModel('a tale', null)
     await clearConversation('a tale')
     expect(calls.map(({ url, method, body }) => ({ url, method, body }))).toEqual([
       { url: '/api/stories/a%20tale/prompts', method: 'POST', body: { text: 'Hello' } },
       { url: '/api/stories/a%20tale/interrupt', method: 'POST', body: undefined },
       { url: '/api/stories/a%20tale/model', method: 'PUT', body: { model_name: 'muse-2' } },
+      { url: '/api/stories/a%20tale/review-model', method: 'PUT', body: { model_name: 'critic-1' } },
+      { url: '/api/stories/a%20tale/review-model', method: 'PUT', body: { model_name: null } },
       { url: '/api/stories/a%20tale/clear', method: 'POST', body: undefined },
     ])
   })

@@ -9,6 +9,7 @@ import {
   react as sendReaction,
   sendPrompt,
   setModel,
+  setReviewModel,
   undoLastTurn,
 } from '@/api/client'
 import { onResume } from '@/api/connectivity'
@@ -219,6 +220,11 @@ export function useRoom(story: Ref<string>, timing: RoomTiming = ROOM_TIMING) {
     await attempt(() => setModel(story.value, name))
   }
 
+  async function changeReviewModel(modelName: string | null): Promise<void> {
+    const name = modelName?.trim() || null
+    await attempt(() => setReviewModel(story.value, name))
+  }
+
   async function undo(): Promise<void> {
     const startedIn = generation
     await attempt(async () => {
@@ -244,6 +250,7 @@ export function useRoom(story: Ref<string>, timing: RoomTiming = ROOM_TIMING) {
     send,
     stop,
     changeModel,
+    changeReviewModel,
     undo,
     react,
     clear,

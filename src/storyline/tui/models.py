@@ -58,3 +58,7 @@ class TuiState:
     @property
     def model_name(self) -> str:
         return self.room.model_name if self.room is not None else self.default_model_name
+
+    @property
+    def review_model_name(self) -> str | None:
+        return self.room.review_model_name if self.room is not None else None

@@ -17,6 +17,7 @@ const SNAPSHOT_FIELDS: FieldsOf<RoomSnapshot> = {
   preset: true,
   model_name: true,
   model_from_story: true,
+  review_model_name: true,
   entries: true,
   hidden_entries: true,
   agenda: true,
@@ -45,6 +46,7 @@ const EVENT_FIELDS: { [T in RoomEventType]: FieldsOf<Omit<EventOf<T>, 'type'>> }
   conversation_replaced: { entries: true, hidden_entries: true },
   draft_restored: { text: true },
   model_changed: { model_name: true },
+  review_model_changed: { model_name: true },
   notice: { level: true, text: true },
 }
 

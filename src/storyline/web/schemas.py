@@ -52,6 +52,12 @@ class ModelChoice(BaseModel):
     model_name: str = Field(max_length=MODEL_NAME_MAX_LENGTH)
 
 
+class ReviewModelChoice(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_name: str | None = Field(default=None, max_length=MODEL_NAME_MAX_LENGTH)
+
+
 class ModelInfo(BaseModel):
     id: str
     label: str
